@@ -8,7 +8,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 activity = (root / 'boringNotch/managers/CodexActivity.swift').read_text()
 activity = activity.split('    func open(_ task:', 1)[0] + '    func dismissResolvedRequests() {}\n    func closeRequests() {}\n    func hideRequestsImmediately() {}\n}\n'
-activity += '\nenum CodexReminderStyle: String { case droplet, pullCord }\nenum CodexPullCordStyle: String { case classic, donut, orbit, crystal, jellyfish, ufo, moon, capsule, fish }\n@MainActor final class CodexGenieTransition {}\n'
+activity += '\n@MainActor final class CodexGenieTransition {}\n'
 activity = activity.replace('private(set) ', '').replace('private ', '').replace('UserDefaults.standard', 'testDefaults')
 activity = activity.replace('URLSession(configuration:', 'ControlledSession(configuration:')
 effects = (root / 'boringNotch/components/Notch/CodexNotchEffect.swift').read_text()
@@ -30,9 +30,9 @@ let testDefaults = UserDefaults(suiteName: suite)!
     func data(from url: URL) async throws -> (Data, URLResponse) {
         try await withCheckedThrowingContinuation { Self.requests.append($0) }
     }
-    static func reply(_ index: Int, running: Bool, connected: Bool = true, fuel: Bool = false) {
+    static func reply(_ index: Int, running: Bool, connected: Bool = true, fuel: Bool = false, local: Bool = false, queue: Bool = false) {
         var body: [String: Any] = ["connected": connected, "updatedAt": Date.now.timeIntervalSince1970,
-            "replyToken": "fixture", "tasks": running ? [["id":"11111111-1111-4111-8111-111111111111",
+            "replyToken": "fixture", "localReadOnly": local, "localQueue": queue, "tasks": running ? [["id":"11111111-1111-4111-8111-111111111111",
                 "title":"Fixture", "state":"running", "isRunning":true]] : [],
             "idleTaskIds": running ? [] : ["local/11111111-1111-4111-8111-111111111111"]]
         if fuel {
@@ -142,8 +142,7 @@ let testDefaults = UserDefaults(suiteName: suite)!
         activity.removeRequest(activity.pending[0])
         activity.clearRequests()
         activity.cardPresented = true; activity.cardPresented = false
-        activity.pullCordStyle = .fish
-        assert(activity.fishWaitingSince == fishDate, "Ignore, card presentation and style selection cannot reset the fish")
+        assert(activity.fishWaitingSince == fishDate, "Ignore and card presentation cannot reset the fish")
         activity.suspended = true; activity.updatePolling()
         assert(activity.fishWaitingSince == fishDate, "Suspending clears presentation without losing the queue clock")
         activity.suspended = false
@@ -156,15 +155,16 @@ let testDefaults = UserDefaults(suiteName: suite)!
         assert(activity.fishWaitingSince == fishDate, "Preview must not replace the live queue clock")
         activity.readReminders = []
         testDefaults.removeObject(forKey: "codexHiddenQuestionReminders")
-        print("PASS: fish ignores presentation/ignore/style/suspend changes and keeps preview time separate")
+        print("PASS: fish ignores presentation/ignore/suspend changes and keeps preview time separate")
         activity.enabled = true
         await settle { ControlledSession.requests.count == 1 }
         activity.enabled = false
         assert(activity.pollTask == nil && !activity.connected && activity.tasks.isEmpty)
         activity.enabled = true
         await settle { ControlledSession.requests.count == 2 }
-        ControlledSession.reply(1, running: true)
+        ControlledSession.reply(1, running: true, queue: true)
         await settle { activity.connected }
+        assert(activity.localQueue && activity.canSend && !activity.localReadOnly)
         ControlledSession.reply(0, running: false) // Old request ignores cancellation on purpose.
         await settle { ControlledSession.invalidations == 1 }
         assert(activity.running && activity.completionSequence == 0, "Late response changed the new session")
@@ -183,11 +183,14 @@ let testDefaults = UserDefaults(suiteName: suite)!
         await settle { activity.fuel != nil }
         assert(!activity.connected && !activity.running, "Quota must be independent of the task connection")
         await settle { ControlledSession.requests.count == 5 }
-        ControlledSession.reply(4, running: false, fuel: true)
+        assert(activity.bridgeReachable && !activity.canSend)
+        ControlledSession.reply(4, running: false, fuel: true, local: true)
         await settle { activity.connected }
+        assert(activity.bridgeReachable && activity.localReadOnly && !activity.localQueue && !activity.canSend)
         await settle { ControlledSession.requests.count == 6 }
         ControlledSession.requests[5].resume(throwing: URLError(.cannotConnectToHost))
         await settle { !activity.connected }
+        assert(!activity.bridgeReachable && !activity.localReadOnly && !activity.canSend)
         assert(activity.fuel != nil, "A brief task transport failure discarded valid quota")
         assert(activity.completionSequence == 0, "Wake was misreported as task completion")
         activity.enabled = false

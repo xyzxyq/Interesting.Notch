@@ -12,44 +12,27 @@ struct BoringHeader: View {
     @EnvironmentObject var vm: BoringViewModel
     @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var coordinator = BoringViewCoordinator.shared
-    @ObservedObject private var codex = CodexActivity.shared
     @StateObject var tvm = ShelfStateViewModel.shared
     var body: some View {
         GeometryReader { geometry in
-        let sideWidth = max(0, (geometry.size.width - vm.closedNotchSize.width) / 2)
-        HStack(spacing: 0) {
-            HStack(spacing: 4) {
-                if (!tvm.isEmpty || coordinator.alwaysShowTabs) && Defaults[.boringShelf] {
-                    TabSelectionView(compact: codex.presentationEnabled)
-                } else if vm.notchState == .open {
-                    EmptyView()
+            let sideWidth = max(0, (geometry.size.width - vm.closedNotchSize.width) / 2)
+            HStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    if (!tvm.isEmpty || coordinator.alwaysShowTabs) && Defaults[.boringShelf] {
+                        TabSelectionView()
+                    }
                 }
-                if vm.notchState == .open && codex.presentationEnabled {
-                    Text(codex.headerAllowance + " · " + codex.headerModel)
-                        .font(.system(size: 10, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.85))
-                        .lineLimit(1).minimumScaleFactor(0.75)
-                        .help((codex.allowances.isEmpty ? "Codex · 额度暂不可用" : codex.allowances.map(\.description).joined(separator: "\n")) + "\n" + codex.headerDetail)
-                        .accessibilityLabel(codex.headerAllowance + " · " + codex.headerDetail)
-                }
-            }
-            .frame(width: sideWidth, alignment: .leading)
-            .opacity(vm.notchState == .closed ? 0 : 1)
-            .blur(radius: vm.notchState == .closed ? 20 : 0)
-            .zIndex(2)
+                .frame(width: sideWidth, alignment: .leading)
+                .zIndex(2)
 
-            if vm.notchState == .open {
                 Rectangle()
-                    .fill(NSScreen.screen(withUUID: coordinator.selectedScreenUUID)?.safeAreaInsets.top ?? 0 > 0 ? .black : .clear)
+                    .fill(vm.screenUUID.flatMap { NSScreen.screen(withUUID: $0) }?.safeAreaInsets.top ?? 0 > 0 ? .black : .clear)
                     .frame(width: vm.closedNotchSize.width)
                     .mask {
                         NotchShape()
                     }
-            }
 
-            HStack(spacing: 4) {
-                if vm.notchState == .open {
+                HStack(spacing: 4) {
                     if isHUDType(coordinator.sneakPeek.type) && coordinator.sneakPeek.show && Defaults[.showOpenNotchHUD] {
                         OpenNotchHUD(type: $coordinator.sneakPeek.type, value: $coordinator.sneakPeek.value, icon: $coordinator.sneakPeek.icon)
                             .transition(.scale(scale: 0.8).combined(with: .opacity))
@@ -75,7 +58,7 @@ struct BoringHeader: View {
                                 DispatchQueue.main.async {
                                     SettingsWindowController.shared.showWindow()
                                 }
-                                
+
                             }) {
                                 Capsule()
                                     .fill(.black)
@@ -104,15 +87,12 @@ struct BoringHeader: View {
                         }
                     }
                 }
+                .font(.system(.headline, design: .rounded))
+                .frame(width: sideWidth, alignment: .trailing)
+                .zIndex(2)
             }
-            .font(.system(.headline, design: .rounded))
-            .frame(width: sideWidth, alignment: .trailing)
-            .opacity(vm.notchState == .closed ? 0 : 1)
-            .blur(radius: vm.notchState == .closed ? 20 : 0)
-            .zIndex(2)
-        }
-        .foregroundColor(.gray)
-        .environmentObject(vm)
+            .foregroundColor(.gray)
+            .environmentObject(vm)
         }
     }
 

@@ -14,6 +14,10 @@ def method(text, signature):
         end += 1
     return text[start:end].replace('private ', '')
 webcam = (root/'boringNotch/managers/WebcamManager.swift').read_text()
+home = (root/'boringNotch/components/Notch/NotchHomeView.swift').read_text()
+assert 'WebcamManager.shared' not in home, "Opening the player must not enumerate cameras"
+assert 'DiscoverySession' not in webcam.split('private func setupCaptureSession', 1)[0]
+assert 'AVCaptureVideoDataOutput()' not in webcam, "Preview does not consume video buffers"
 calendar = (root/'boringNotch/managers/CalendarManager.swift').read_text()
 provider = (root/'boringNotch/Providers/CalendarServiceProviding.swift').read_text()
 model = (root/'boringNotch/models/BoringViewModel.swift').read_text()
@@ -33,6 +37,7 @@ final class CameraCheck {
     var wantsSession = false
     var captureSession: FakeCapture?
     var isSessionRunning = false
+    var unavailable = false
     var setups = 0
     var completions: [(Bool) -> Void] = []
     func setupCaptureSession(completion: @escaping (Bool) -> Void) {

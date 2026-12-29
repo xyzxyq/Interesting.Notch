@@ -8,7 +8,6 @@
 import Foundation
 
 final class MediaChecker: Sendable {
-
     enum MediaCheckerError: Error {
         case missingResources
         case processExecutionFailed
@@ -16,52 +15,39 @@ final class MediaChecker: Sendable {
     }
 
     func checkDeprecationStatus() async throws -> Bool {
-        try await Task.detached(priority: .userInitiated) {
-            guard let scriptURL = Bundle.main.url(forResource: "mediaremote-adapter", withExtension: "pl"),
-                  let nowPlayingTestClientPath = Bundle.main.url(forResource: "MediaRemoteAdapterTestClient", withExtension: nil)?.path,
-                  let frameworkPath = Bundle.main.privateFrameworksPath?.appending("/MediaRemoteAdapter.framework")
-            else {
-                throw MediaCheckerError.missingResources
-            }
+        guard let script = Bundle.main.url(forResource: "mediaremote-adapter", withExtension: "pl"),
+              let client = Bundle.main.url(forResource: "MediaRemoteAdapterTestClient", withExtension: nil),
+              let framework = Bundle.main.privateFrameworksURL?.appending(path: "MediaRemoteAdapter.framework"),
+              FileManager.default.fileExists(atPath: framework.path)
+        else { throw MediaCheckerError.missingResources }
 
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-            process.arguments = [scriptURL.path, frameworkPath, nowPlayingTestClientPath, "test"]
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        process.arguments = [script.path, framework.path, client.path, "test"]
+        return try await probe(process)
+    }
 
-            do {
-                try process.run()
-            } catch {
-                throw MediaCheckerError.processExecutionFailed
-            }
+    func probe(_ process: Process, timeout: Duration = .seconds(10)) async throws -> Bool {
+        try Task.checkCancellation()
+        let (result, continuation) = AsyncStream<Bool>.makeStream()
+        process.terminationHandler = { process in
+            // Only a normal exit with code zero indicates a usable adapter.
+            continuation.yield(process.terminationReason != .exit || process.terminationStatus != 0)
+            continuation.finish()
+        }
+        do { try process.run() }
+        catch { throw MediaCheckerError.processExecutionFailed }
 
-            // Timeout after 10 seconds
-            let didExit: Bool = try await withThrowingTaskGroup(of: Bool.self) { group in
-                group.addTask {
-                    process.waitUntilExit()
-                    return true
-                }
-                group.addTask {
-                    try await Task.sleep(for: .seconds(10))
-                    if process.isRunning {
-                        process.terminate()
-                    }
-                    return false // Timed out
-                }
-                for try await exited in group {
-                    if exited {
-                        group.cancelAll()
-                        return true
-                    }
-                }
-                throw MediaCheckerError.timeout
-            }
-
-            if !didExit {
-                throw MediaCheckerError.timeout
-            }
-
-            let isDeprecated = process.terminationStatus == 1
-            return isDeprecated
-        }.value
+        let deadline = Task {
+            do { try await Task.sleep(for: timeout) } catch { return }
+            continuation.finish()
+        }
+        defer {
+            deadline.cancel()
+            if process.isRunning { process.terminate() }
+        }
+        for await unavailable in result { return unavailable }
+        try Task.checkCancellation()
+        throw MediaCheckerError.timeout
     }
 }

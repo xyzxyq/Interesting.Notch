@@ -11,28 +11,41 @@ import UniformTypeIdentifiers
 
 /// Dynamic representation of a sharing provider discovered at runtime
 struct QuickShareProvider: Identifiable, Hashable, Sendable {
-    var id: String
-    var imageData: Data?
-    var supportsRawText: Bool
+    let id: String
+    let displayName: String
+    let supportsRawText: Bool
+
+    static let system = QuickShareProvider(id: "System Share Menu",
+                                           displayName: String(localized: "System Share Menu"),
+                                           supportsRawText: true)
 }
 
-class QuickShareService: ObservableObject {
+final class QuickShareService: ObservableObject {
     static let shared = QuickShareService()
     
-    @Published var availableProviders: [QuickShareProvider] = []
+    @Published private(set) var availableProviders: [QuickShareProvider] = [.system]
     @Published var isPickerOpen = false
     private var cachedServices: [String: NSSharingService] = [:]
    
-    init() {
-        Task {
-            await discoverAvailableProviders()
-        }
+    private var discovering = false
+
+    func provider(for id: String) -> QuickShareProvider {
+        // Earlier versions saved the localized service title, including for AirDrop.
+        availableProviders.first { $0.id == id } ?? availableProviders.first { $0.displayName == id } ?? .system
     }
-    
+
+    @MainActor
+    func image(for provider: QuickShareProvider) -> NSImage? {
+        cachedServices[provider.id]?.image
+    }
+
     // MARK: - Provider Discovery
     
     @MainActor
     func discoverAvailableProviders() async {
+        guard !discovering else { return }
+        discovering = true
+        defer { discovering = false }
         let finder = ShareServiceFinder()
 
         // Use simple test items without creating actual temp files
@@ -44,30 +57,24 @@ class QuickShareService: ObservableObject {
 
         let services = await finder.findApplicableServices(for: testItems)
 
+        guard !services.isEmpty else { return }
+        cachedServices.removeAll(keepingCapacity: true)
         var providers: [QuickShareProvider] = []
-
-        for svc in services {
-            let title = svc.title
-            let imgData = svc.image.tiffRepresentation
-            let supportsRawText = svc.canPerform(withItems: ["Test Text"])
-            let provider = QuickShareProvider(id: title, imageData: imgData, supportsRawText: supportsRawText)
-            if !providers.contains(provider) {
+        let airDropTitle = NSSharingService(named: .sendViaAirDrop)?.title
+        for service in services {
+            let id = service.title == airDropTitle ? "AirDrop" : service.title
+            guard id != QuickShareProvider.system.id, cachedServices[id] == nil else { continue }
+            cachedServices[id] = service
+            let provider = QuickShareProvider(id: id, displayName: service.title,
+                                              supportsRawText: service.canPerform(withItems: ["Test Text"]))
+            if id == "AirDrop" {
+                providers.insert(provider, at: 0)
+            } else {
                 providers.append(provider)
-                cachedServices[title] = svc
             }
         }
-        
-        if let idx = providers.firstIndex(where: { $0.id == "AirDrop" }) {
-            let ad = providers.remove(at: idx)
-            providers.insert(ad, at: 0)
-        }
-
-        if !providers.contains(where: { $0.id == "System Share Menu" }) {
-            providers.append(QuickShareProvider(id: "System Share Menu", imageData: nil, supportsRawText: true))
-        }
-
+        providers.append(.system)
         self.availableProviders = providers
-
     }
     
     // MARK: - File Picker
@@ -85,8 +92,8 @@ class QuickShareService: ObservableObject {
         panel.allowsMultipleSelection = true
         panel.canChooseDirectories = true
         panel.canChooseFiles = true
-        panel.title = "Select Files for \(provider.id)"
-        panel.message = "Choose files to share via \(provider.id)"
+        panel.title = provider.displayName
+        panel.message = String(localized: "Choose files to share via \(provider.displayName)")
 
         let completion: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             defer {
@@ -133,10 +140,6 @@ class QuickShareService: ObservableObject {
         }
     }
 
-// MARK: - SharingServiceDelegate
-
-private class SharingServiceDelegate: NSObject {}
-    
     func shareDroppedFiles(_ providers: [NSItemProvider], using shareProvider: QuickShareProvider, from view: NSView?) async {
         var itemsToShare: [Any] = []
         var foundText: String?
@@ -182,18 +185,5 @@ private class SharingServiceDelegate: NSObject {}
         }
         print("❌ Failed to resolve bookmark for shelf item")
         return nil
-    }
-}
-
-// MARK: - App Storage Extension for Provider Selection
-
-extension QuickShareProvider {
-    static var defaultProvider: QuickShareProvider {
-        let svc = QuickShareService.shared
-
-        if let airdrop = svc.availableProviders.first(where: { $0.id == "AirDrop" }) {
-            return airdrop
-        }
-        return svc.availableProviders.first ?? QuickShareProvider(id: "System Share Menu", imageData: nil, supportsRawText: true)
     }
 }

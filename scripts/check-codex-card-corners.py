@@ -8,38 +8,29 @@ import subprocess
 root = Path(__file__).resolve().parents[1]
 folder = root / 'build/card-polish'
 folder.mkdir(parents=True, exist_ok=True)
-source = (root / 'boringNotch/managers/CodexActivity.swift').read_text()
+source = (root / 'boringNotch/components/Notch/CodexRequests.swift').read_text()
 
 
 def shell(text):
-    start = text.index('        .padding(22).frame(width: 420, height: 440)')
-    end = text.index('        .padding(CodexCardReveal.panelInset)', start)
-    return text[start:end] + '        .padding(CodexCardReveal.panelInset)'
+    start = text.index('        .padding(22).frame(width: 420')
+    end = text.index('        .padding(Self.panelInset)', start)
+    return text[start:end] + '        .padding(Self.panelInset)'
 
 
 current = shell(source)
-before_path = root / 'build/request-reliability/CodexActivity-before-polish.swift'
-if before_path.exists():
-    before = shell(before_path.read_text())
-else:
-    # Retain the known-bad ordering as a negative control after build artifacts are cleaned.
-    shadow = '        .shadow(color: .black.opacity(0.22), radius: 14, y: 8)\n'
-    before = ''.join(line for line in current.splitlines(keepends=True) if not line.strip().startswith('.shadow('))
-    before = before.replace('        .clipShape(cardShape)\n', '').replace('        .compositingGroup()\n', '')
-    before = before.replace('        .modifier(CodexDissolve', shadow + '        .modifier(CodexDissolve', 1)
-
-effects = (root / 'boringNotch/components/Notch/CodexNotchEffect.swift').read_text()
-effects = effects[effects.index('struct CodexCardReveal:'):]
+# Reproduce the old rectangular cutoff as a negative control.
+before = current.replace('        .allowsHitTesting(', '        .clipped()\n        .allowsHitTesting(', 1)
+inset = source.split('static let panelInset: CGFloat = ', 1)[1].split('\n', 1)[0]
 shape = source.split('private let cardShape = ', 1)[1].split('\n', 1)[0]
-swift = 'import AppKit\nimport SwiftUI\n' + effects + '\n'
-swift += 'struct State { var windowDissolve: CGFloat = 0; var windowReveal: CGFloat = 0; var panelReady = true; var cardAnimating = false }\n'
+swift = 'import AppKit\nimport SwiftUI\n'
+swift += 'struct State { var cardPresented = true; var cardAnimating = false }\n'
 for name, suffix in [('Before', before), ('Current', current)]:
     swift += f'''struct {name}: View {{
     let activity = State()
     let cardShape = {shape}
     let opaque = true
     let contrast = ColorSchemeContrast.standard
-    let usesGenie = false
+    static let panelInset: CGFloat = {inset}
     var body: some View {{
         Color.clear
 {suffix}
@@ -121,4 +112,4 @@ for scale in [1, 2]:
     assert all(legacy[corner] > limit for corner in corners), 'Negative control did not reproduce all four clipped corners'
     assert all(fixed[corner] <= limit for corner in corners), f'Rectangular shadow cutoff remains at {scale}x: {fixed}'
     assert all(fixed[corner + 'OutsideAlpha'] > limit for corner in corners), 'The soft shadow was removed instead of unclipped'
-print('PASS: old ordering fails all four corners; production shell has smooth shadow edges at 1x/2x and retains the exterior shadow')
+print('PASS: negative control fails all four corners; production shell has smooth shadow edges at 1x/2x and retains the exterior shadow')

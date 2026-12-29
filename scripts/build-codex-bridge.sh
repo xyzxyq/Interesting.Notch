@@ -9,7 +9,7 @@ mkdir -p "$(dirname "$OUTPUT")"
 xcrun swiftc -swift-version 5 -O -whole-module-optimization \
   -target "$(uname -m)-apple-macosx14.0" \
   "$ROOT/CodexBridge/Projection.swift" "$ROOT/CodexBridge/Transport.swift" \
-  "$ROOT/CodexBridge/Bridge.swift" "$ROOT/CodexBridge/main.swift" -o "$OUTPUT"
+  "$ROOT/CodexBridge/LocalSessions.swift" "$ROOT/CodexBridge/Bridge.swift" "$ROOT/CodexBridge/main.swift" -o "$OUTPUT"
 codesign --force --sign - "$OUTPUT"
 codesign --verify --strict "$OUTPUT"
 echo "Built native Codex bridge: $OUTPUT"

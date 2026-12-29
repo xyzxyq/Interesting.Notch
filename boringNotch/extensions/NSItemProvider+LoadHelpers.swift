@@ -25,66 +25,32 @@ extension NSItemProvider {
         return nil
     }
     
-    /// Loads raw data for the given type identifier
-    func loadData() async -> Data? {
-        NSLog(String(describing: self.registeredTypeIdentifiers))
-        guard hasItemConformingToTypeIdentifier(UTType.data.identifier) else { return nil }
-        return await withCheckedContinuation { (cont: CheckedContinuation<Data?, Never>) in
-            loadItem(forTypeIdentifier: UTType.data.identifier, options: nil) { item, error in
-                if let error = error {
-                    print("Error loading data for type \(UTType.data.identifier): \(error.localizedDescription)")
-                    cont.resume(returning: nil)
-                    return
-                }
-                if let url = item as? URL, let data = try? Data(contentsOf: url) {
-                    if !url.absoluteString.contains("com.apple.SwiftUI.filePromises") {
-                        cont.resume(returning: nil)
-                        return
-                    }
-                    self.suggestedName = self.suggestedName ?? url.lastPathComponent
-                    
-                    let fileManager = FileManager.default
-                    let folderURL = url.deletingLastPathComponent()
-
-                    do {
-                        // Delete the file first
-                        try fileManager.removeItem(at: url)
-                        print("Deleted file: \(url.path)")
-
-                        // Check folder contents
-                        let contents = try fileManager.contentsOfDirectory(atPath: folderURL.path)
-                        if contents.isEmpty {
-                            try fileManager.removeItem(at: folderURL)
-                            print("Folder was empty, deleted folder: \(folderURL.path)")
-                        } else {
-                            print("Folder not deleted — it still contains \(contents.count) item(s).")
-                        }
-
-                    } catch {
-                        print("Error: \(error.localizedDescription)")
-                    }
-                    
-                    cont.resume(returning: data)
+    func loadDroppedData() async -> TempFileType? {
+        let type = UTType.data.identifier
+        guard hasItemConformingToTypeIdentifier(type) else { return nil }
+        let name = suggestedName
+        return await withCheckedContinuation { continuation in
+            loadItem(forTypeIdentifier: type, options: nil) { item, error in
+                if error != nil {
+                    continuation.resume(returning: nil)
                 } else if let data = item as? Data {
-                    cont.resume(returning: data)
+                    continuation.resume(returning: .data(data, suggestedName: name))
+                } else if let url = item as? URL, url.isFileURL,
+                          url.path.contains("com.apple.SwiftUI.filePromises"),
+                          let data = try? Data(contentsOf: url, options: .mappedIfSafe) {
+                    // Only the provider owns the source and its parent directory.
+                    continuation.resume(returning: .data(data, suggestedName: name ?? url.lastPathComponent))
                 } else {
-                    cont.resume(returning: nil)
+                    continuation.resume(returning: nil)
                 }
             }
         }
     }
 
-    /// Attempts to extract a URL (web link) from the provider
     func extractURL() async -> URL? {
-        if self.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
-            if let url = await loadURL(typeIdentifier: UTType.url.identifier) {
-                //Validate URL
-                guard url.scheme != nil else { return nil }
-                return url
-            }
-        }
-
-        return nil
+        let type = UTType.url.identifier
+        guard hasItemConformingToTypeIdentifier(type) else { return nil }
+        return await loadURL(typeIdentifier: type)
     }
 
     func extractText() async -> String? {
@@ -99,78 +65,28 @@ extension NSItemProvider {
         return nil
     }
 
-    /// Loads a file URL from the provider for the given type identifier.
-    func loadFileURL(typeIdentifier: String) async -> URL? {
-        await withCheckedContinuation { (cont: CheckedContinuation<URL?, Never>) in
-            self.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, error in
-                if let error = error {
-                    print("❌ Error loading item for type \(typeIdentifier): \(error.localizedDescription)")
-                    cont.resume(returning: nil)
-                    return
-                }
-                var resolvedURL: URL?
-                if let url = item as? URL {
-                    // Direct URL provided
-                    resolvedURL = url
-                } else if let data = item as? Data {
-                    // Some providers hand out a UTF-8 file URL string, others a bookmark. Prefer parsing string first.
-                    if let string = String(data: data, encoding: .utf8) {
-                        if let url = URL(string: string) {
-                            resolvedURL = url
-                        } else if string.hasPrefix("/") {
-                            // Plain file system path
-                            resolvedURL = URL(fileURLWithPath: string)
-                        }
-                    }
-                    if resolvedURL == nil {
-                        // Fallback: try treating the data as a bookmark
-                        let bookmark = Bookmark(data: data)
-                        resolvedURL = bookmark.resolveURL()
-                    }
-                } else if let string = item as? String {
-                    if let url = URL(string: string) {
-                        resolvedURL = url
-                    } else if string.hasPrefix("/") {
-                        resolvedURL = URL(fileURLWithPath: string)
-                    }
-                }
-                cont.resume(returning: resolvedURL)
-            }
-        }
+    private func loadFileURL(typeIdentifier: String) async -> URL? {
+        guard let url = await loadURL(typeIdentifier: typeIdentifier, allowBookmark: true),
+              url.isFileURL else { return nil }
+        return url
     }
 
-    /// Loads a URL from the provider for the given type identifier.
-    func loadURL(typeIdentifier: String) async -> URL? {
-        await withCheckedContinuation { (cont: CheckedContinuation<URL?, Never>) in
-            self.loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, error in
-                if error != nil {
-                    cont.resume(returning: nil)
-                    return
-                }
-
-                if let url = item as? URL {
-                    cont.resume(returning: url)
-                } else if let data = item as? Data {
-                    if let string = String(data: data, encoding: .utf8) {
-                        if let url = URL(string: string) {
-                            cont.resume(returning: url)
-                            return
-                        } else if string.hasPrefix("/") {
-                            cont.resume(returning: URL(fileURLWithPath: string))
-                            return
-                        }
-                    }
-                    cont.resume(returning: nil)
-                } else if let string = item as? String {
-                    if let url = URL(string: string) {
-                        cont.resume(returning: url)
-                    } else if string.hasPrefix("/") {
-                        cont.resume(returning: URL(fileURLWithPath: string))
-                    } else {
-                        cont.resume(returning: nil)
-                    }
+    private func loadURL(typeIdentifier: String, allowBookmark: Bool = false) async -> URL? {
+        await withCheckedContinuation { continuation in
+            loadItem(forTypeIdentifier: typeIdentifier, options: nil) { item, error in
+                guard error == nil else { continuation.resume(returning: nil); return }
+                let data = item as? Data
+                let string = item as? String ?? data.flatMap { String(data: $0, encoding: .utf8) }
+                if let url = item as? URL, url.scheme != nil {
+                    continuation.resume(returning: url)
+                } else if let string, string.hasPrefix("/") {
+                    continuation.resume(returning: URL(fileURLWithPath: string))
+                } else if let string, let url = URL(string: string), url.scheme != nil {
+                    continuation.resume(returning: url)
+                } else if allowBookmark, let data {
+                    continuation.resume(returning: Bookmark(data: data).resolveURL())
                 } else {
-                    cont.resume(returning: nil)
+                    continuation.resume(returning: nil)
                 }
             }
         }

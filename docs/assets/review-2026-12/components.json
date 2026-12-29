@@ -1,0 +1,89 @@
+{
+  "source": "isolated AppKit views with synthetic input, CPU as percent of a single core",
+  "droplet_before": [
+    {
+      "phase": "animate",
+      "seconds": 7.9809564583410975,
+      "updates": 160,
+      "cpu_percent": 4.746837073695117
+    },
+    {
+      "phase": "settle",
+      "seconds": 36.53072579165746,
+      "updates": 730,
+      "cpu_percent": 5.035555577217941
+    },
+    {
+      "phase": "idle",
+      "seconds": 13.995559958333615,
+      "updates": 280,
+      "cpu_percent": 5.011825193763213
+    },
+    {
+      "phase": "merge",
+      "seconds": 1.9992197916726582,
+      "updates": 44,
+      "cpu_percent": 4.8819544707659
+    },
+    {
+      "phase": "idle2",
+      "seconds": 3.999593125001411,
+      "updates": 80,
+      "cpu_percent": 5.591993810618445
+    }
+  ],
+  "droplet_after": [
+    {
+      "phase": "animate",
+      "seconds": 7.980908041674411,
+      "updates": 160,
+      "cpu_percent": 4.7614632071399425
+    },
+    {
+      "phase": "settle",
+      "seconds": 38.8460984583362,
+      "updates": 652,
+      "cpu_percent": 4.220732750699578
+    },
+    {
+      "phase": "idle",
+      "seconds": 12.405004208325408,
+      "updates": 0,
+      "cpu_percent": 0.009463922625772881
+    },
+    {
+      "phase": "merge",
+      "seconds": 1.3795855000062147,
+      "updates": 21,
+      "cpu_percent": 4.858198350134726
+    },
+    {
+      "phase": "idle2",
+      "seconds": 4.620550249994267,
+      "updates": 0,
+      "cpu_percent": 0.008895044480918072
+    }
+  ],
+  "focus_after": [
+    {
+      "cpu_percent": 5.375757458646226,
+      "scene": "lyrics",
+      "seconds": 18.021199941635132
+    },
+    {
+      "cpu_percent": 8.292630189282567,
+      "scene": "typical_lyrics",
+      "seconds": 18.009641885757446
+    },
+    {
+      "cpu_percent": 0.01604788051890837,
+      "scene": "interlude",
+      "seconds": 18.899692058563232
+    },
+    {
+      "cpu_percent": 0.025348769155365245,
+      "scene": "paused",
+      "seconds": 18.229681968688965
+    }
+  ]
+}

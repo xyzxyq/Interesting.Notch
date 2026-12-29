@@ -11,16 +11,18 @@ struct TabButton: View {
     let label: String
     let icon: String
     let selected: Bool
-    var horizontalPadding: CGFloat = 15
     let onClick: () -> Void
     
     var body: some View {
         Button(action: onClick) {
             Image(systemName: icon)
-                .padding(.horizontal, horizontalPadding)
+                .padding(.horizontal, 15)
                 .contentShape(Capsule())
         }
         .buttonStyle(PlainButtonStyle())
+        .accessibilityLabel(LocalizedStringKey(label))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .help(LocalizedStringKey(label))
     }
 }
 

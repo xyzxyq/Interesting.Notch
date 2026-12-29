@@ -27,10 +27,6 @@ import AppKit
         phase.update(target: 1, paused: false, at: sleeping.addingTimeInterval(3600))
         assert(phase.value(at: sleeping.addingTimeInterval(3600)) == frozen)
         assert(MusicEdgeFrame.waterSampleCount == 120)
-        assert(MusicEdgeFrame.drawingPadding(rocket: 0) == 24)
-        assert(MusicEdgeFrame.drawingPadding(rocket: 0.5) == 48)
-        assert(MusicEdgeFrame.drawingPadding(rocket: 1) == 40)
-        assert(abs(MusicEdgeFrame.drawingPadding(rocket: 1.04) - 41.92) < 0.0001)
         for phase in [-10.0, 0, 0.1, 1.2, 1234, 10_000] {
             let values = MusicEdgeFrame.waterUndulations(phase: phase)
             assert(values.count == 120)
@@ -96,8 +92,8 @@ import AppKit
         }
         assert(EdgeContour.smoothClosedPath([]).isEmpty)
         checkSmooth([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 10, y: 10), CGPoint(x: 0, y: 10)])
-        for rocket in [0.0, 0.3, 1] { for liquid in [0.0, 16] {
-            let shape = NotchShape(topCornerRadius: 6, bottomCornerRadius: 12, rocket: rocket, liquid: liquid)
+        for rocket in [0.0, 0.3, 1] {
+            let shape = NotchShape(topCornerRadius: 6, bottomCornerRadius: 12, rocket: rocket)
             let path = EdgeContour(path: shape.path(in: CGRect(x: 0, y: 0, width: 300, height: 32)))
             var cursor = 1
             let forward = (0...120).map { Double($0) / 120 }
@@ -106,7 +102,7 @@ import AppKit
                 let old = path.sample(f), next = path.sample(f, cursor: &cursor)
                 assert(old.point == next.point && old.normal == next.normal, "Ordered contour sampling changed geometry")
             }
-        } }
+        }
         // Empty and repeated vertices must remain safe for both sampling paths.
         let degeneratePaths = [Path(), Path { $0.move(to: CGPoint(x: 8, y: -3)) }, Path { p in
             p.move(to: .zero); p.addLine(to: .zero)
@@ -126,11 +122,11 @@ import AppKit
         }
         let styles = ["water", "waterWhite", "waterColor", "ripple", "dust", "meteor", "mist"]
         func render(_ style: String, energy: Double, reduced: Bool = false, phase: Double = 0.7, sky: Bool = true,
-                    rocket: Double = 0, width: Double = 352, strength: Double = 1) -> Data {
+                    rocket: Double = 0, width: Double = 304, strength: Double = 1) -> Data {
             let contourShape = NotchShape(topCornerRadius: 6, bottomCornerRadius: 12, rocket: rocket)
             let content = MusicEdgeFrame(shape: contourShape, style: style, strength: strength, energy: energy, phase: phase, color: .white, reduced: reduced, sky: sky)
-                .frame(width: width - 48 + 2 * MusicEdgeFrame.drawingPadding(rocket: rocket),
-                       height: 32 + 2 * MusicEdgeFrame.drawingPadding(rocket: rocket))
+                .frame(width: width + 2 * MusicEdgeFrame.drawingPadding,
+                       height: 32 + 2 * MusicEdgeFrame.drawingPadding)
             let renderer = ImageRenderer(content: content); renderer.scale = 2
             return NSBitmapImageRep(cgImage: renderer.cgImage!).representation(using: .png, properties: [:])!
         }
@@ -147,7 +143,7 @@ import AppKit
         for style in styles {
             assert(!samePixels(render(style, energy: 0), render(style, energy: 1)), "Strong music did not change effect")
             assert(samePixels(render(style, energy: 0, reduced: true), render(style, energy: 1, reduced: true)), "Reduced motion still reacted: \(style)")
-            for (rocket, width, phase, strength) in [(0.0, 220.0, 0.1, 0.4), (0, 600, 1.2, 1.6), (0.4, 352, 0.7, 1), (1, 352, 0.1, 1.6), (1.04, 600, 1.2, 1.6)] {
+            for (rocket, width, phase, strength) in [(0.0, 172.0, 0.1, 0.4), (0, 552, 1.2, 1.6), (0.4, 304, 0.7, 1), (1, 304, 0.1, 1.6), (1.04, 552, 1.2, 1.6)] {
                 let pixels = NSBitmapImageRep(data: render(style, energy: 1, phase: phase, rocket: rocket, width: width, strength: strength))!
                 assert(pixels.colorAt(x: pixels.pixelsWide / 2, y: pixels.pixelsHigh / 2)!.alphaComponent == 0, "Effect covers contents during resize/rocket transition")
                 if rocket >= 1 {
@@ -163,6 +159,27 @@ import AppKit
                     }
                 }
             }
+        }
+        // Probe the first physical pixel below the island at both rest sizes and mid-hover.
+        for (width, height, rocket, visibility) in [(261.0, 32.0, 1.0, 0.0), (261, 32, 0.36, 0.4),
+                                                   (390, 101.5, 0.25, 0.6), (560, 190, 0, 1)] {
+            let contour = NotchShape(rocket: rocket)
+            let view = contour.fill(.black)
+                .padding(MusicEdgeFrame.drawingPadding)
+                .background(alignment: .top) {
+                    MusicEdgeFrame(shape: contour, style: "waterWhite", strength: 1, energy: 0, phase: 0.7,
+                                   color: .white, reduced: false, visibility: visibility)
+                }
+                .drawingGroup()
+                .padding(-MusicEdgeFrame.drawingPadding)
+                .frame(width: width, height: height).padding(.bottom, MusicEdgeFrame.drawingPadding)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            let pixels = NSBitmapImageRep(cgImage: renderer.cgImage!)
+            let x = Int(width), y = Int(height * 2)
+            assert(pixels.colorAt(x: x, y: y - 1)!.brightnessComponent < 0.02, "Water entered the island")
+            let alpha = pixels.colorAt(x: x, y: y)!.alphaComponent
+            assert(visibility == 0 ? alpha == 0 : alpha >= visibility - 0.02, "Detached water at the lower edge")
         }
         let water = NSBitmapImageRep(data: render("water", energy: 1))!
         var darkPixels = 0
@@ -199,9 +216,9 @@ import AppKit
                     ForEach([0.0, 1.0], id: \.self) { energy in
                         ZStack {
                             if style == "water" { Color(white: 0.55) }
-                            shape.fill(.black).padding(24)
+                            shape.fill(.black).padding(MusicEdgeFrame.drawingPadding)
                             MusicEdgeFrame(shape: shape, style: style, strength: 1, energy: energy, phase: 0.7, color: Color(red: 0.95, green: 0.9, blue: 0.8), reduced: false)
-                        }.frame(width: 352, height: 80)
+                        }.frame(width: 304 + 2 * MusicEdgeFrame.drawingPadding, height: 32 + 2 * MusicEdgeFrame.drawingPadding)
                     }
                 }
             }

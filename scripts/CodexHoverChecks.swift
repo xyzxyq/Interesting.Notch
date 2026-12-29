@@ -9,8 +9,8 @@ import SwiftUI
 private struct HoverFixture: View {
     @ObservedObject var state: HoverState
     var body: some View {
-        CodexDropButton(waiting: state.waiting, expanded: state.expanded, count: 4,
-                        action: { _ in }, surface: .constant(0))
+        CodexPullCordButton(waiting: state.waiting, expanded: state.expanded, count: 4,
+                        isOpen: false, waitingSince: nil, action: { _ in })
             .padding(20)
     }
 }
@@ -37,7 +37,7 @@ private struct HoverFixture: View {
         }
         func coverage() -> Double {
             guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
-                fatalError("Missing droplet render")
+                fatalError("Missing fish render")
             }
             view.cacheDisplay(in: view.bounds, to: bitmap)
             var alpha = 0.0
@@ -48,15 +48,15 @@ private struct HoverFixture: View {
             }
             return alpha
         }
-        advance(5) // Initial drop plus three request-merge animations.
+        advance(0.5)
         let settled = coverage()
         assert(settled > 100)
         state.expanded = true
-        advance(0.35)
-        assert(coverage() < settled * 0.05, "Expanded notch must hide the droplet")
+        advance(0.8)
+        assert(coverage() < settled * 0.05, "Expanded notch must hide the fish")
         state.expanded = false
         advance(0.35)
-        assert(coverage() > settled * 0.9, "Restore the existing size without replaying the fall")
+        assert(coverage() > settled * 0.9, "Restore the existing size without replaying the catch")
         for _ in 0..<5 {
             state.expanded = true
             advance(0.07)
@@ -64,7 +64,7 @@ private struct HoverFixture: View {
             advance(0.07)
         }
         advance(0.35)
-        assert(coverage() > settled * 0.9, "Rapid hover reversals must preserve the four-request droplet")
+        assert(coverage() > settled * 0.9, "Rapid hover reversals must preserve the four-request fish")
         for _ in 0..<3 {
             state.waiting = false
             advance(0.1)
@@ -72,7 +72,7 @@ private struct HoverFixture: View {
             advance(0.1)
         }
         advance(0.7)
-        assert(coverage() > settled * 0.9, "Interrupted retraction must restore the existing drop without replaying birth")
+        assert(coverage() > settled * 0.9, "Interrupted retraction must restore the existing fish")
         print("PASS: expanded hiding, immediate size restoration and five rapid hover reversals")
     }
 }

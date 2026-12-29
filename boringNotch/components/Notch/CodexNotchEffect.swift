@@ -1,12 +1,30 @@
 import SwiftUI
 
 enum CodexThrust {
-    static let levels = ["low", "medium", "high", "xhigh", "max", "ultra"]
-    static let labels = ["轻度", "中度", "高", "极高", "最高", "Ultra"]
-    static func length(_ level: Int) -> Double { [0.55, 0.7, 0.85, 1.05, 1.4, 2.0][min(5, max(0, level))] }
-    static func speed(_ level: Int) -> Double { [0.65, 0.8, 1, 1.3, 1.9, 3.0][min(5, max(0, level))] }
+    static let levels = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
+    static let labels = ["轻度", "中度", "高", "极高", "最高", "Ultra", "持续模式"]
+    static func length(_ level: Int) -> Double { [0.55, 0.7, 0.85, 1.05, 1.4, 2.05, 2.4][min(6, max(0, level))] }
+    static func speed(_ level: Int) -> Double { [0.65, 0.8, 1, 1.25, 1.5, 1.7, 1.9][min(6, max(0, level))] }
     @MainActor static func frameInterval(lowPower: Bool) -> Double { NotchMotionEnvironment.decorativeFrameInterval(lowPower: lowPower) }
-    static func fuelFrameInterval(lowPower: Bool) -> Double { lowPower ? 1.0 / 6 : 1.0 / 12 }
+    // Retract the engine details before they can grow with the open player.
+    static func engineScale(height: CGFloat, compactHeight: CGFloat) -> CGFloat {
+        guard compactHeight > 0 else { return 0 }
+        return min(1, max(0, 2 - height / compactHeight))
+    }
+    static func tint(_ level: Int) -> Color {
+        switch level {
+        case 6: return Color(red: 0.57, green: 0.32, blue: 1)
+        case 5: return Color(red: 0.10, green: 0.49, blue: 1)
+        default: return .orange
+        }
+    }
+    static func highlight(_ level: Int) -> Color {
+        switch level {
+        case 6: return Color(red: 0.84, green: 0.72, blue: 1)
+        case 5: return Color(red: 0.53, green: 0.82, blue: 1)
+        default: return Color(red: 1, green: 0.82, blue: 0.43)
+        }
+    }
     static func wakePoint(_ progress: Double, lane: Int, side: Double, rect: CGRect) -> CGPoint {
         let p = min(1, max(0, progress))
         let x = p * (rect.width + 40)
@@ -14,7 +32,6 @@ enum CodexThrust {
             + p * Double(lane) * 1.5
         return CGPoint(x: rect.minX + x, y: rect.midY + side * spread)
     }
-
 }
 
 enum CodexCompletionCue {
@@ -61,6 +78,7 @@ enum CodexCompletionCue {
 struct CodexFlame: View {
     var active: Bool
     var effort: Int = -1
+    let compactHeight: CGFloat
     @ObservedObject private var motion = NotchMotionEnvironment.shared
     @State private var onScreen = false
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -69,44 +87,8 @@ struct CodexFlame: View {
     private var paused: Bool { !onScreen || motion.suspended || !active || reduced }
     var body: some View {
         TimelineView(.animation(minimumInterval: CodexThrust.frameInterval(lowPower: motion.lowPower), paused: paused)) { timeline in
-            // Only the nozzle and its wake need a drawing surface, not the entire notch.
-            GeometryReader { geometry in
-                Canvas { context, size in
-                    let h = size.height
-                    let time = reduced ? 0 : phase.value(at: timeline.date)
-                    let pulse = reduced ? 0.0 : sin(time * 7) * 0.09 + sin(time * 13) * 0.04
-                    let bodyWidth = geometry.size.width
-                    let nozzle = NotchShape.rocketCoordinate(bodyWidth + h * 0.182, width: bodyWidth, height: h) - bodyWidth + 48
-                    for layer in 0..<3 {
-                        let scale = [1.0, 0.75, 0.44][layer]
-                        let length = h * (reduced ? 0.45 : (effort < 0 ? 0.85 : CodexThrust.length(effort)) + pulse) * scale
-                        let radius = h * (effort == 5 ? 0.30 : 0.23) * scale
-                        let cy = h * 0.5
-                        var flame = Path()
-                        flame.move(to: CGPoint(x: nozzle, y: cy - radius))
-                        flame.addCurve(to: CGPoint(x: nozzle + length, y: cy + sin(time * 9) * radius * 0.2),
-                                       control1: CGPoint(x: nozzle + length * 0.35, y: cy - radius * 1.2),
-                                       control2: CGPoint(x: nozzle + length * 0.75, y: cy - radius * 0.25))
-                        flame.addCurve(to: CGPoint(x: nozzle, y: cy + radius),
-                                       control1: CGPoint(x: nozzle + length * 0.6, y: cy + radius * 0.45),
-                                       control2: CGPoint(x: nozzle + length * 0.3, y: cy + radius * 1.2))
-                        flame.closeSubpath()
-                        let boost = Double(max(0, min(5, effort) - 1)) / 4
-                        let colors: [Color] = [Color.orange.opacity(0.45 + boost * 0.4),
-                                               Color(red: 1, green: 0.5 + boost * 0.35, blue: boost * 0.3),
-                                               Color(red: 1, green: 0.94 + boost * 0.06, blue: 0.72 + boost * 0.28)]
-                        if layer == 0 && boost > 0 {
-                            var glow = context
-                            glow.addFilter(.blur(radius: 2 + boost * 3))
-                            glow.fill(flame, with: .color(.orange.opacity(0.25 + boost * 0.3)))
-                        }
-                        context.fill(flame, with: .linearGradient(Gradient(colors: [colors[layer], colors[layer].opacity(0.2 + boost * 0.35)]),
-                                                                startPoint: CGPoint(x: nozzle, y: cy), endPoint: CGPoint(x: nozzle + length, y: cy)))
-                    }
-                }
-                .frame(width: 128)
-                .offset(x: geometry.size.width - 48)
-            }
+            Self.exhaust(effort: effort, compactHeight: compactHeight, time: reduced ? 0 : phase.value(at: timeline.date),
+                         sparks: !reduced && !motion.lowPower)
         }
         .opacity(active ? 1 : 0)
         .animation(.easeOut(duration: reduced ? 0.15 : CodexCompletionCue.flameOutDuration), value: active)
@@ -115,6 +97,76 @@ struct CodexFlame: View {
         .onChange(of: paused, initial: true) { _, value in phase.update(target: speed, paused: value, at: .now) }
         .onChange(of: speed) { _, value in phase.update(target: value, paused: paused, at: .now) }
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    static func exhaust(effort: Int, compactHeight: CGFloat, time: Double, sparks: Bool) -> some View {
+        // Only the nozzle and its wake need a drawing surface, not the entire notch.
+        GeometryReader { geometry in
+            Canvas { context, size in
+                // Retract into the nozzle as the panel grows, even during a hover reversal.
+                let h = min(size.height, compactHeight)
+                guard h > 0 else { return }
+                let thrust = CodexThrust.engineScale(height: size.height, compactHeight: compactHeight)
+                guard thrust > 0 else { return }
+                let pulse = sin(time * 4) * 0.057 + sin(time * 7) * 0.023
+                let bodyWidth = geometry.size.width
+                let nozzle = NotchShape.rocketCoordinate(bodyWidth + h * 0.182, width: bodyWidth, height: h) - bodyWidth + 48
+                if thrust < 1 {
+                    context.opacity *= thrust
+                    context.translateBy(x: nozzle * (1 - thrust), y: (size.height - h * thrust) / 2)
+                    context.scaleBy(x: thrust, y: thrust)
+                }
+                let reach = min(102, h * (effort < 0 ? 0.85 : CodexThrust.length(effort))) * (1 + pulse)
+                let power = Double(max(0, effort)) / 6
+                let radius = h * (0.21 + 0.065 * power)
+                let rim = CodexThrust.tint(effort)
+                let hot = CodexThrust.highlight(effort)
+                context.translateBy(x: nozzle, y: h / 2)
+                func plume(_ length: CGFloat, _ width: CGFloat, _ bend: CGFloat, _ colors: [Color]) {
+                    let x = length * reach, y = width * radius
+                    var flame = Path()
+                    flame.move(to: CGPoint(x: 0, y: -y * 0.72))
+                    flame.addCurve(to: CGPoint(x: x, y: bend),
+                                   control1: CGPoint(x: x * 0.25, y: -y * 1.32),
+                                   control2: CGPoint(x: x * 0.63, y: bend - y * 0.28))
+                    flame.addCurve(to: CGPoint(x: 0, y: y * 0.72),
+                                   control1: CGPoint(x: x * 0.63, y: bend + y * 0.28),
+                                   control2: CGPoint(x: x * 0.25, y: y * 1.32))
+                    flame.closeSubpath()
+                    context.fill(flame, with: .linearGradient(Gradient(colors: colors),
+                                 startPoint: .zero, endPoint: CGPoint(x: x, y: 0)))
+                }
+                // Reflect the same pulse in the metal lip without tinting the hull.
+                let heat = 0.5 + pulse * 6
+                let lip = Path(ellipseIn: CGRect(x: -radius, y: -radius, width: 2 * radius, height: 2 * radius))
+                context.fill(lip, with: .radialGradient(Gradient(colors: [
+                    .white.opacity(0.24 + power * (0.24 + 0.32 * heat)), .white.opacity(0)
+                ]), center: .zero, startRadius: 0, endRadius: radius))
+                let sway = sin(time * 3.2) * radius * 0.17
+                plume(1, 1, sway, [hot, rim, rim.opacity(0.33)])
+                plume(0.83, 0.74, -sway * 0.6, [.white, hot, rim.opacity(0.24)])
+                plume(0.53 + heat * 0.13, 0.46, sway * 0.3, [.white, .white.opacity(0.92), hot.opacity(0.16)])
+                guard effort >= 5, sparks else { return }
+                // A travelling glint in the core and two short, alternating embers.
+                for i in 0...2 {
+                    let t = (time * 0.78 + Double(i) / 3).truncatingRemainder(dividingBy: 1)
+                    let x = (0.12 + 0.76 * t) * reach
+                    let y = i == 0 ? 0 : (i == 1 ? -1.0 : 1.0) * radius * (0.87 + 0.18 * t)
+                    let length = reach * (i == 0 ? 0.24 : 0.075)
+                    let start = CGPoint(x: x - length * 0.5, y: y)
+                    let end = CGPoint(x: x + length * 0.5, y: y * 1.04)
+                    var streak = Path()
+                    streak.move(to: start)
+                    streak.addLine(to: end)
+                    let ink = (i == 0 ? Color.white : hot).opacity(sin(.pi * t) * 0.85)
+                    context.stroke(streak, with: .linearGradient(Gradient(colors: [ink.opacity(0), ink, ink.opacity(0)]),
+                        startPoint: start, endPoint: end), style: StrokeStyle(lineWidth: i == 0 ? 1.75 : 1, lineCap: .round))
+                }
+            }
+            .frame(width: 160)
+            .offset(x: geometry.size.width - 48)
+        }
     }
 }
 
@@ -234,63 +286,88 @@ enum CodexConfettiFrame {
     }
 }
 
-struct CodexRocketSurface: View {
-    let shape: NotchShape
+struct CodexRocketSurface: View, Animatable {
+    var shape: NotchShape
+    let effort: Int
+    let housing: CGSize
+    let compactHeight: CGFloat
+    var animatableData: NotchShape.AnimatableData {
+        get { shape.animatableData }
+        set { shape.animatableData = newValue }
+    }
 
     var body: some View {
-        GeometryReader { geometry in
-            let height = geometry.size.height
-            RadialGradient(colors: [.white.opacity(0.22), .white.opacity(0.07), .clear],
-                           center: UnitPoint(x: 0.28, y: 0.22),
-                           startRadius: 0, endRadius: height * 0.9)
-                .frame(width: height * 1.15)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .trailing) {
-                    RadialGradient(colors: [.white.opacity(0.14), .white.opacity(0.04), .clear],
-                                   center: UnitPoint(x: 0.88, y: 0.25),
-                                   startRadius: 0, endRadius: height * 0.65)
-                        .frame(width: height * 0.75)
+        Canvas { context, size in
+            let h = size.height - housing.height, w = size.width
+            guard shape.hullProgress > 0, h > 0, w > 0 else { return }
+            let outline = shape.path(in: CGRect(x: 0, y: 0, width: w, height: h), clearing: housing)
+            if h < housing.height { context.fill(outline, with: .color(.black)) }
+            let scale = CodexThrust.engineScale(height: h, compactHeight: compactHeight)
+            guard scale > 0 else { return }
+            context.opacity *= scale
+            let span = min(compactHeight * 0.9, (w - housing.width) / 2 - 2)
+            guard span > 0 else { return }
+            // Taper both highlights before the physical camera interrupts the surface.
+            let strength = min(1, max(0, Double(effort + 1) / 7))
+            context.clip(to: outline)
+            for x in [CGFloat.zero, w] {
+                let center = CGPoint(x: x, y: h * (x == 0 ? 0.28 : 0.5))
+                let metal = Gradient(colors: [.white.opacity(0.14 + 0.18 * strength), .white.opacity(0.08), .white.opacity(0)])
+                context.fill(outline, with: .radialGradient(metal, center: center, startRadius: 0, endRadius: span))
+                let edge = Gradient(colors: [.white.opacity(0.28 + 0.33 * strength), .white.opacity(0)])
+                context.stroke(outline, with: .radialGradient(edge, center: center, startRadius: 1, endRadius: span),
+                               lineWidth: 1.75)
+            }
+            guard effort >= 3, span > compactHeight * 0.5 else { return }
+            for i in 0..<(effort >= 5 ? 2 : 1) {
+                let x = w - compactHeight * (0.24 + 0.105 * Double(i))
+                var seam = Path()
+                for side in [-1.0, 1.0] {
+                    seam.move(to: CGPoint(x: x, y: h / 2 + side * compactHeight * 0.38))
+                    seam.addLine(to: CGPoint(x: x - compactHeight * 0.075, y: h / 2 + side * compactHeight * 0.23))
                 }
-                .overlay {
-                    shape.stroke(.white.opacity(0.18), lineWidth: 0.7)
-                        .mask {
-                            LinearGradient(colors: [.white, .clear], startPoint: .leading, endPoint: .trailing)
-                                .frame(width: height * 0.9)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                }
-                .clipShape(shape)
-                .opacity(Double(min(1, max(0, shape.rocket))))
+                context.stroke(seam, with: .color(.white.opacity(strength * (i == 0 ? 0.48 : 0.25))),
+                               style: StrokeStyle(lineWidth: 0.9, lineCap: .round))
+            }
         }
+        .padding(.bottom, -housing.height)
+        .opacity(shape.hullProgress)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
 }
 
-struct CodexSpeedLines: View {
-    let shape: NotchShape
+struct CodexSpeedLines: View, Animatable {
+    var shape: NotchShape
     let effort: Int
     let active: Bool
+    var animatableData: NotchShape.AnimatableData {
+        get { shape.animatableData }
+        set { shape.animatableData = newValue }
+    }
     @ObservedObject private var motion = NotchMotionEnvironment.shared
     @State private var onScreen = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     @State private var phase = MusicEdgePhase()
     private var speed: Double { CodexThrust.speed(effort) }
-    private var paused: Bool { !onScreen || motion.suspended || !active || effort < 2 || reduced }
+    private var paused: Bool {
+        !onScreen || motion.suspended || !active || effort < 2 || reduced
+    }
     var body: some View {
         TimelineView(.animation(minimumInterval: CodexThrust.frameInterval(lowPower: motion.lowPower), paused: paused)) { clock in
             Canvas { context, size in
-                guard active, effort >= 2, !reduced else { return }
                 let rect = CGRect(x: 0, y: 24, width: size.width - 48, height: size.height - 48)
-                let outline = shape.path(in: rect)
                 let time = phase.value(at: clock.date)
-                let boost = Double(effort - 2) / 3
+                guard active, effort >= 2, !reduced else { return }
+                let outline = shape.path(in: rect)
+                let boost = min(1, Double(effort - 2) / 3)
+                context.opacity *= shape.hullProgress
                 var mask = Path(CGRect(origin: .zero, size: size))
                 mask.addPath(outline)
                 context.clip(to: mask, style: FillStyle(eoFill: true))
                 // No stroke or glow can appear in front of the physical nose.
                 context.clip(to: Path(CGRect(x: rect.minX, y: 0, width: size.width - rect.minX, height: size.height)))
-                let lanes = effort == 5 ? 3 : 2
+                let lanes = effort >= 5 ? 3 : 2
                 for i in 0..<(lanes * 2) {
                     let lane = i % lanes
                     let side = (i / lanes) % 2 == 0 ? -1.0 : 1.0
@@ -304,7 +381,7 @@ struct CodexSpeedLines: View {
                     }
                     let tail = CodexThrust.wakePoint(start, lane: lane, side: side, rect: rect)
                     let head = CodexThrust.wakePoint(end, lane: lane, side: side, rect: rect)
-                    let ink = GraphicsContext.Shading.linearGradient(Gradient(colors: [.black.opacity(0), .black.opacity(fade * (0.45 + boost * 0.2))]), startPoint: tail, endPoint: head)
+                    let ink = GraphicsContext.Shading.linearGradient(Gradient(colors: [Color.black.opacity(0), Color.black.opacity(fade * (0.24 + boost * 0.18))]), startPoint: tail, endPoint: head)
                     context.stroke(line, with: ink, style: StrokeStyle(lineWidth: 0.75 + boost * 0.25, lineCap: .round))
                 }
             }
@@ -315,364 +392,13 @@ struct CodexSpeedLines: View {
         .onChange(of: paused, initial: true) { _, value in phase.update(target: speed, paused: value, at: .now) }
         .onChange(of: speed) { _, value in phase.update(target: value, paused: paused, at: .now) }
         .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
-struct CodexLiquidDrop: View, Animatable {
-    var progress: CGFloat
-    var reduced = false
-    var symbolOpacity: Double? = nil
-    var reminderBrightness: Double = 1
-    var hoverOffset: CGFloat = 0
-    var mergeElapsed: Double? = nil
-    var volumeScale: CGFloat = 1
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, Double> {
-        get { .init(.init(progress, volumeScale), symbolOpacity ?? max(0, (min(1, progress) - 0.72) / 0.28)) }
-        set { progress = newValue.first.first; volumeScale = newValue.first.second; symbolOpacity = newValue.second }
-    }
-    var body: some View {
-        let t = min(1, max(0, progress))
-        let cy = -10 + max(0, progress) * 61 + hoverOffset
-        Canvas { context, _ in
-                if t < 0.78 && !reduced {
-                    let neck = max(1, 13 * (1 - t / 0.78))
-                    var bridge = Path()
-                    bridge.move(to: CGPoint(x: 9, y: 0))
-                    bridge.addCurve(to: CGPoint(x: 32 - neck, y: cy),
-                                    control1: CGPoint(x: 30, y: 0), control2: CGPoint(x: 32 - neck, y: cy * 0.6))
-                    bridge.addLine(to: CGPoint(x: 32 + neck, y: cy))
-                    bridge.addCurve(to: CGPoint(x: 55, y: 0),
-                                    control1: CGPoint(x: 32 + neck, y: cy * 0.6), control2: CGPoint(x: 34, y: 0))
-                    bridge.closeSubpath()
-                    var neckContext = context
-                    neckContext.opacity = min(1, max(0, (0.78 - t) / 0.18))
-                    neckContext.fill(bridge, with: .color(.black))
-                }
-                let radius: CGFloat = 16 * min(1, t * 1.8) * volumeScale
-                let fusion = mergeElapsed.map { CodexMergeMotion.sample(at: $0) }
-                let compression = reduced ? 0 : max(0, progress - 1) * 4 + (fusion?.pulse ?? 0)
-                let stretch = reduced ? 0 : sin(.pi * min(1, t / 0.78)) * 0.12
-                let rx = radius * (1 + compression) / (1 + stretch)
-                let ry = radius * (1 + stretch) / (1 + compression)
-                var drop = Path()
-                let crown = cy - ry - 3 * t * volumeScale
-                // Horizontal crown tangents and vertical side tangents avoid a pointed cusp.
-                drop.move(to: CGPoint(x: 32, y: crown))
-                drop.addCurve(to: CGPoint(x: 32 + rx, y: cy + ry * 0.1),
-                              control1: CGPoint(x: 32 + rx * 0.3, y: crown),
-                              control2: CGPoint(x: 32 + rx, y: cy - ry * 0.5))
-                drop.addCurve(to: CGPoint(x: 32, y: cy + ry),
-                              control1: CGPoint(x: 32 + rx, y: cy + ry * 0.65),
-                              control2: CGPoint(x: 32 + rx * 0.55, y: cy + ry))
-                drop.addCurve(to: CGPoint(x: 32 - rx, y: cy + ry * 0.1),
-                              control1: CGPoint(x: 32 - rx * 0.55, y: cy + ry),
-                              control2: CGPoint(x: 32 - rx, y: cy + ry * 0.65))
-                drop.addCurve(to: CGPoint(x: 32, y: crown),
-                              control1: CGPoint(x: 32 - rx, y: cy - ry * 0.5),
-                              control2: CGPoint(x: 32 - rx * 0.3, y: crown))
-                drop.closeSubpath()
-                Self.drawLiquid(drop, center: CGPoint(x: 32, y: cy), in: &context,
-                                reflection: Double(min(1, max(0, (t - 0.3) / 0.5))))
-                if let fusion, fusion.radius > 0, !reduced {
-                    let incomingY = -8 + (cy + 8) * fusion.travel
-                    let incoming = Path(ellipseIn: CGRect(x: 32 - fusion.radius, y: incomingY - fusion.radius * 1.25,
-                                                          width: fusion.radius * 2, height: fusion.radius * 2.5))
-                    Self.drawLiquid(incoming, center: CGPoint(x: 32, y: incomingY), in: &context, reflection: Double(fusion.travel))
-                    if fusion.travel < 0.3 {
-                        let neck = (1 - fusion.travel / 0.3) * 5
-                        var bridge = Path()
-                        bridge.move(to: CGPoint(x: 24, y: 0))
-                        bridge.addQuadCurve(to: CGPoint(x: 32 - neck, y: incomingY), control: CGPoint(x: 32, y: 0))
-                        bridge.addLine(to: CGPoint(x: 32 + neck, y: incomingY))
-                        bridge.addQuadCurve(to: CGPoint(x: 40, y: 0), control: CGPoint(x: 32, y: 0))
-                        bridge.closeSubpath()
-                        context.fill(bridge, with: .color(.black))
-                    }
-                }
-                let alpha = (symbolOpacity ?? max(0, (t - 0.72) / 0.28)) * reminderBrightness
-                var light = context
-                light.opacity = alpha
-                // Keep the symbol seated in the lens as its volume changes.
-                light.translateBy(x: 32, y: cy)
-                light.scaleBy(x: volumeScale, y: volumeScale)
-                light.translateBy(x: -32, y: -cy)
-                if let bulb = context.resolveSymbol(id: "bulb") {
-                    light.draw(bulb, at: CGPoint(x: 32, y: cy))
-                }
-        } symbols: {
-            Image(systemName: "lightbulb.fill")
-                .font(.system(size: 12, weight: .regular))
-                .foregroundStyle(LinearGradient(colors: [Color(red: 1, green: 0.95, blue: 0.79), Color(red: 0.95, green: 0.78, blue: 0.47)],
-                                                startPoint: .topLeading, endPoint: .bottomTrailing))
-                .tag("bulb")
-        }
-        .frame(width: 64, height: 82)
-    }
-
-    // Keep every reflection inside the silhouette, including during stretch and fusion.
-    private static func drawLiquid(_ path: Path, center: CGPoint, in context: inout GraphicsContext, reflection: Double) {
-        let bounds = path.boundingRect
-        guard !bounds.isEmpty else { return }
-        let materialScale = min(bounds.width / 32, bounds.height / 35)
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: bounds.minX + bounds.width * x, y: bounds.minY + bounds.height * y)
-        }
-        // Keep the gradient's transparent edge inside the 64×82 slot at maximum volume.
-        let shadowRadiusX = min(bounds.width * 0.65, center.x, 64 - center.x)
-        let shadowRadiusY = min(4 * materialScale, max(0, 81 - bounds.maxY))
-        if shadowRadiusX > 0 && shadowRadiusY > 0 {
-            var shadow = context
-            shadow.opacity *= reflection
-            shadow.translateBy(x: center.x, y: max(shadowRadiusY, min(bounds.maxY + 1.5 * materialScale, 81 - shadowRadiusY)))
-            shadow.scaleBy(x: shadowRadiusX, y: shadowRadiusY)
-            shadow.fill(Path(ellipseIn: CGRect(x: -1, y: -1, width: 2, height: 2)), with: .radialGradient(
-                Gradient(stops: [.init(color: .black.opacity(0.24), location: 0),
-                                 .init(color: .black.opacity(0.10), location: 0.45),
-                                 .init(color: .clear, location: 1)]), center: .zero, startRadius: 0, endRadius: 1))
-        }
-        context.fill(path, with: .color(.black))
-        var surface = context
-        surface.clip(to: path)
-        surface.opacity *= reflection
-        surface.fill(path, with: .radialGradient(
-            Gradient(stops: [.init(color: Color(red: 0.37, green: 0.39, blue: 0.42), location: 0),
-                             .init(color: Color(red: 0.16, green: 0.18, blue: 0.20), location: 0.38),
-                             .init(color: Color(white: 0.035), location: 0.82)]),
-            center: point(0.22, 0.16), startRadius: 0, endRadius: max(1, bounds.height * 0.95)))
-        surface.fill(path, with: .radialGradient(
-            Gradient(stops: [.init(color: Color(red: 0.55, green: 0.65, blue: 0.72).opacity(0.40), location: 0),
-                             .init(color: .clear, location: 1)]),
-            center: point(0.72, 1.08), startRadius: 0, endRadius: max(1, bounds.height * 0.43)))
-        var reflectionFace = Path()
-        reflectionFace.move(to: point(0.10, 0.43))
-        reflectionFace.addCurve(to: point(0.46, 0.07), control1: point(0.14, 0.20), control2: point(0.31, 0.07))
-        reflectionFace.addCurve(to: point(0.77, 0.23), control1: point(0.59, 0.06), control2: point(0.71, 0.15))
-        reflectionFace.addCurve(to: point(0.10, 0.43), control1: point(0.47, 0.18), control2: point(0.31, 0.33))
-        reflectionFace.closeSubpath()
-        surface.fill(reflectionFace, with: .linearGradient(
-            Gradient(colors: [.white.opacity(0.30), .white.opacity(0.08), .clear]),
-            startPoint: point(0.20, 0.10), endPoint: point(0.58, 0.39)))
-        surface.stroke(path, with: .linearGradient(
-            Gradient(stops: [.init(color: .white.opacity(0.65), location: 0),
-                             .init(color: .white.opacity(0.14), location: 0.32),
-                             .init(color: .white.opacity(0.025), location: 0.55),
-                             .init(color: Color(red: 0.65, green: 0.75, blue: 0.81).opacity(0.38), location: 0.88),
-                             .init(color: .white.opacity(0.12), location: 1)]),
-            startPoint: point(0.05, 0), endPoint: point(0.85, 1)), lineWidth: 1 * materialScale)
-        var lower = Path()
-        lower.move(to: point(0.35, 0.91))
-        lower.addQuadCurve(to: point(0.82, 0.74), control: point(0.68, 0.96))
-        surface.stroke(lower, with: .linearGradient(Gradient(colors: [.clear, .white.opacity(0.28), .clear]),
-                                                  startPoint: point(0.35, 0.91), endPoint: point(0.82, 0.74)),
-                       style: StrokeStyle(lineWidth: 0.7 * materialScale, lineCap: .round))
-    }
-
-}
-
-private struct CodexDropPressStyle: ButtonStyle {
-    @State private var hovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(reduced ? 1 : configuration.isPressed ? 0.96 : hovered ? 1.045 : 1, anchor: .bottom)
-            .onHover { hovered = $0 }
-            .animation(.easeOut(duration: 0.16), value: hovered)
-            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
-    }
-}
-
-struct CodexDropButton: View {
-    var waiting: Bool
-    var expanded = false
-    var count: Int
-    var action: (CGPoint) -> Void
-    @State private var anchorView = NSView(frame: .zero)
-    @Binding var surface: CGFloat
-    @ObservedObject private var motion = NotchMotionEnvironment.shared
-    @State private var onScreen = false
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    @State private var progress: CGFloat = 0
-    @State private var visible = false
-    @State private var symbolVisible = false
-    @State private var idleSince: Date?
-    @State private var targetCount = 0
-    @State private var mergedCount = 0
-    @State private var mergeStarted: Date?
-    @State private var mergeTask: Task<Void, Never>?
-
-    var body: some View {
-        Button {
-            action(Self.bottomAnchor(view: anchorView, count: mergedCount))
-        } label: {
-            TimelineView(.animation(minimumInterval: CodexThrust.frameInterval(lowPower: motion.lowPower), paused: !onScreen || expanded || motion.suspended || idleSince == nil || reduced)) { clock in
-                let reminder = idleSince.map { CodexDropMotion.reminder(at: clock.date.timeIntervalSince($0)) }
-                let idleOffset = reduced ? 0 : reminder?.offset ?? 0
-                let brightness = reduced ? 1 : reminder?.brightness ?? 1
-                let mergeTime = mergeStarted.map { clock.date.timeIntervalSince($0) }
-                let addition = mergeTime.map { CodexMergeMotion.absorbed(at: $0) } ?? 0
-                CodexLiquidDrop(progress: progress, reduced: reduced, symbolOpacity: symbolVisible ? 1 : 0, reminderBrightness: brightness, hoverOffset: idleOffset, mergeElapsed: mergeTime,
-                                volumeScale: CodexMergeMotion.scale(for: Double(max(1, mergedCount)) + addition))
-                .overlay(alignment: .bottomTrailing) {
-                    if count > 1 {
-                        Text("\(count)").font(.system(size: 9, weight: .bold)).padding(3)
-                            .foregroundStyle(Color(red: 0.98, green: 0.86, blue: 0.65))
-                            .background(Color(white: 0.12), in: Circle())
-                            .overlay { Circle().strokeBorder(.white.opacity(0.2), lineWidth: 0.6) }
-                            .padding(.trailing, 8).padding(.bottom, 8)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-        }
-        .buttonStyle(CodexDropPressStyle())
-        .background(CodexDropAnchor(view: anchorView))
-        .onAppear { onScreen = true }
-        .onDisappear { onScreen = false; idleSince = nil; surface = 0; cancelMerging() }
-        .onChange(of: count, initial: true) { _, value in
-            if value < targetCount { cancelMerging() }
-            targetCount = max(0, value)
-            if targetCount > 0 && targetCount < mergedCount {
-                withAnimation(reduced ? nil : .easeInOut(duration: 0.3)) { mergedCount = targetCount }
-            }
-            startMerging()
-        }
-        .opacity(visible ? 1 : 0)
-        .allowsHitTesting(waiting && visible && !expanded)
-        .accessibilityLabel("Codex 有 \(count) 个请求需要你处理")
-        .accessibilityHint("打开待处理任务窗口")
-        .accessibilityHidden(!visible || expanded)
-        .help("查看 Codex 的待处理请求")
-        .task(id: "\(waiting)-\(reduced)-\(motion.suspended)") {
-            if !waiting || reduced || motion.suspended { cancelMerging() }
-            if motion.suspended {
-                mergedCount = count
-                idleSince = nil; surface = 0; progress = waiting ? 1 : 0
-                visible = waiting; symbolVisible = waiting
-                return
-            }
-            do {
-                if reduced {
-                    mergedCount = count
-                    idleSince = nil
-                    surface = 0
-                    symbolVisible = waiting
-                    progress = waiting ? 1 : 0
-                    withAnimation(.easeInOut(duration: 0.15)) { visible = waiting }
-                } else if waiting {
-                    if !visible { try await Task.sleep(for: .milliseconds(120)) }
-                    try Task.checkCancellation()
-                    if visible {
-                        // Retarget an interrupted retraction from its presentation value.
-                        withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
-                            progress = 1; surface = 0; symbolVisible = true
-                        }
-                        try await Task.sleep(for: .seconds(0.4))
-                    } else {
-                        visible = true
-                        try await move(reveal: true)
-                    }
-                    if mergedCount == 0 { mergedCount = 1 }
-                    idleSince = .now
-                    startMerging()
-                } else if visible {
-                    idleSince = nil
-                    surface = 0
-                    try await move(reveal: false)
-                    try Task.checkCancellation()
-                    visible = false
-                    symbolVisible = false
-                    progress = 0
-                    mergedCount = 0
-                } else {
-                    surface = 0
-                }
-            } catch { /* A new state continues from the current presentation values. */ }
-        }
-        // Hovering changes presentation only; keep the reminder's fall, size and idle phase alive.
-        .opacity(expanded ? 0 : 1)
-        .offset(y: expanded && !reduced ? -16 : 0)
-        .animation(.easeInOut(duration: reduced ? 0.15 : 0.24), value: expanded)
-    }
-
-    static func bottomAnchor(view: NSView, count: Int) -> CGPoint {
-        guard let window = view.window else { return NSEvent.mouseLocation }
-        // Convert the full bounds first; SwiftUI hosting can flip the local coordinate system.
-        let bounds = window.convertToScreen(view.convert(view.bounds, to: nil))
-        let bottom = 51 + 16 * CodexMergeMotion.scale(for: Double(max(1, count)))
-        return CGPoint(x: bounds.midX, y: bounds.maxY - bottom)
-    }
-
-    private func cancelMerging() {
-        mergeTask?.cancel(); mergeTask = nil; mergeStarted = nil
-    }
-    private func startMerging() {
-        guard waiting, visible, idleSince != nil, !reduced, !motion.suspended,
-              mergeTask == nil, targetCount > mergedCount else { return }
-        mergeTask = Task { @MainActor in
-            do {
-                while mergedCount < targetCount {
-                    try Task.checkCancellation()
-                    mergeStarted = .now
-                    try await Task.sleep(for: .seconds(CodexMergeMotion.duration))
-                    try Task.checkCancellation()
-                    mergedCount = min(targetCount, mergedCount + 1)
-                    mergeStarted = nil
-                }
-                mergeTask = nil
-            } catch { /* Lifecycle change already reset the merge state. */ }
-        }
-    }
-
-    private func move(reveal: Bool) async throws {
-        try Task.checkCancellation()
-        if reveal {
-            withAnimation(.easeIn(duration: 0.18)) { progress = 0.38; surface = 8 }
-            try await Task.sleep(for: .seconds(0.16))
-            try Task.checkCancellation()
-            // One spring carries the descent and settling; no timer gap between rebounds.
-            withAnimation(.interpolatingSpring(stiffness: 160, damping: 16)) {
-                progress = 1; surface = 0; symbolVisible = true
-            }
-            try await Task.sleep(for: .seconds(0.72))
-        } else {
-            withAnimation(.easeInOut(duration: 0.42)) { progress = 0; symbolVisible = false; surface = 4 }
-            try await Task.sleep(for: .seconds(0.14))
-            try Task.checkCancellation()
-            withAnimation(.easeOut(duration: 0.28)) { surface = 0 }
-            try await Task.sleep(for: .seconds(0.28))
-        }
-    }
-
-}
-
-// Read the actual drop position; click location varies across its hit area.
-struct CodexDropAnchor: NSViewRepresentable {
-    let view: NSView
-    var identifier = "codex-drop-anchor"
-    func makeNSView(context: Context) -> NSView {
-        view.identifier = NSUserInterfaceItemIdentifier(identifier)
-        return view
-    }
-    func updateNSView(_ nsView: NSView, context: Context) {}
-}
-
-// The settled reminder shares a deterministic, decaying idle phase.
-enum CodexDropMotion {
-    static func reminder(at elapsed: Double) -> (offset: CGFloat, brightness: Double) {
-        let t = max(0, elapsed)
-        let settling = exp(-max(0, t - 12) / 8)
-        return (-1.5 * settling * (1 - cos(t * 2 * .pi / 3.6)),
-                0.86 + 0.14 * settling + (0.08 + 0.20 * settling) * (cos(t * 2 * .pi / 2.8) - 1))
-    }
-
-
-}
-
-/// Fixed housing; only the fuel surface moves, so the symbol stays crisp.
+/// Animate changes in quota without running a clock between updates.
 struct CodexFuelGauge: View {
     let fuel: CodexFuel?
-    @ObservedObject private var motion = NotchMotionEnvironment.shared
-    @State private var onScreen = false
     @Environment(\.accessibilityReduceMotion) private var reduced
     private var tint: Color {
         guard let fuel else { return .gray }
@@ -681,23 +407,16 @@ struct CodexFuelGauge: View {
             : Color(white: 0.85)
     }
     var body: some View {
-        TimelineView(.animation(minimumInterval: CodexThrust.fuelFrameInterval(lowPower: motion.lowPower), paused: !onScreen || motion.suspended || reduced || fuel == nil)) { tick in
-            CodexFuelFrame(level: (fuel?.remainingPercent ?? 0) / 100,
-                           phase: reduced ? 0 : tick.date.timeIntervalSinceReferenceDate,
-                           tint: tint, available: fuel != nil)
-                .animation(reduced ? nil : .easeInOut(duration: 0.8), value: fuel?.remainingPercent)
-        }
-        .onAppear { onScreen = true }
-        .onDisappear { onScreen = false }
-        .help(fuel?.description ?? "Codex · 额度暂不可用")
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(fuel?.description ?? "Codex · 额度暂不可用")
+        CodexFuelFrame(level: (fuel?.remainingPercent ?? 0) / 100, tint: tint, available: fuel != nil)
+            .animation(reduced ? nil : .easeInOut(duration: 0.8), value: fuel?.remainingPercent)
+            .help(fuel?.description ?? "Codex · 额度暂不可用")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(fuel?.description ?? "Codex · 额度暂不可用")
     }
 }
 
 private struct CodexFuelFrame: View, Animatable {
     var level: Double
-    let phase: Double
     let tint: Color
     let available: Bool
     var animatableData: Double {
@@ -713,14 +432,7 @@ private struct CodexFuelFrame: View, Animatable {
             if available && level > 0 {
                 let inset = box.insetBy(dx: 1.5, dy: 1.5)
                 let surface = inset.maxY - inset.height * min(1, max(0, level))
-                var liquid = Path()
-                liquid.move(to: CGPoint(x: inset.minX, y: surface))
-                liquid.addCurve(to: CGPoint(x: inset.maxX, y: surface),
-                                control1: CGPoint(x: inset.minX + inset.width / 3, y: surface + sin(phase * 1.4) * 0.65),
-                                control2: CGPoint(x: inset.maxX - inset.width / 3, y: surface - sin(phase * 1.4) * 0.65))
-                liquid.addLine(to: CGPoint(x: inset.maxX, y: inset.maxY))
-                liquid.addLine(to: CGPoint(x: inset.minX, y: inset.maxY))
-                liquid.closeSubpath()
+                let liquid = Path(CGRect(x: inset.minX, y: surface, width: inset.width, height: inset.maxY - surface))
                 var fill = context
                 fill.clip(to: Path(roundedRect: inset, cornerRadius: 2.5))
                 fill.fill(liquid, with: .color(tint.opacity(0.8)))
@@ -732,106 +444,6 @@ private struct CodexFuelFrame: View, Animatable {
                 .resizable().scaledToFit()
                 .foregroundStyle(.white.opacity(0.95))
                 .frame(width: 9, height: 9)
-        }
-    }
-}
-
-
-// Growth follows absorption; cap radius to keep the clickable drop inside its 64x82 slot.
-enum CodexMergeMotion {
-    static let duration = 0.85
-    static func scale(for count: Double) -> CGFloat {
-        guard count.isFinite else { return 1 }
-        return CGFloat(min(1.7, 1 + 0.25 * log2(max(1, count))))
-    }
-    static func absorbed(at elapsed: Double) -> Double {
-        let t = min(1, max(0, (elapsed / duration - 0.5) / 0.5))
-        return t * t * (3 - 2 * t)
-    }
-    static func sample(at elapsed: Double) -> (travel: CGFloat, radius: CGFloat, pulse: CGFloat) {
-        let t = min(1, max(0, elapsed / duration))
-        let travel = min(1, pow(t / 0.68, 2))
-        let radius = 7 * min(1, t / 0.10) * max(0, min(1, (0.75 - t) / 0.18))
-        let impact = max(0, min(1, (t - 0.55) / 0.45))
-        return (travel, radius, sin(impact * .pi * 2) * 0.10 * (1 - impact))
-    }
-}
-
-
-// Keep native controls live: never render the card through a Canvas symbol.
-struct CodexCardReveal: AnimatableModifier {
-    static let duration = 0.5
-    static let panelInset: CGFloat = 48
-    static let dropGap: CGFloat = 6
-    var progress: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    static func outline(size: CGSize, progress: CGFloat) -> Path {
-        let t = 1 - min(1, max(0, progress))
-        if t == 1 { return Path(CGRect(origin: .zero, size: size)) }
-        func smooth(_ value: CGFloat) -> CGFloat {
-            let u = min(1, max(0, value))
-            return u * u * u * (10 - 15 * u + 6 * u * u)
-        }
-        let seed = min(32, size.width, size.height)
-        let width = seed + (size.width - seed) * smooth(t)
-        let height = seed + (size.height - seed) * smooth(t)
-        let radius = 16 + 4 * t + 28 * sin(.pi * t)
-        return Path(roundedRect: CGRect(x: (size.width - width) / 2, y: 0, width: width, height: height),
-                    cornerRadius: min(radius, width / 2, height / 2))
-    }
-
-    static func settlingOffset(progress: CGFloat) -> CGFloat {
-        let t = 1 - min(1, max(0, progress))
-        let settle = min(1, max(0, (t - 0.62) / 0.38))
-        let wave = sin(.pi * settle)
-        // Zero velocity and acceleration at both ends avoid the old abrupt stop.
-        return 1.2 * wave * wave * wave
-    }
-
-    func body(content: Content) -> some View {
-        let t = 1 - min(1, max(0, progress))
-        content
-            // Reveal the native controls without stretching their text or taking snapshots.
-            .overlay {
-                GeometryReader { geometry in
-                    Self.outline(size: geometry.size, progress: progress)
-                        .stroke(.white.opacity(reduced ? 0 : Double(sin(.pi * t)) * 0.12), lineWidth: 0.8)
-                }.allowsHitTesting(false)
-            }
-            .mask {
-                GeometryReader { geometry in
-                    Self.outline(size: geometry.size, progress: reduced ? 0 : progress).fill(.white)
-                }
-            }
-            .opacity(reduced ? Double(t) : Double(min(1, t / 0.12)))
-            .offset(y: reduced ? 0 : Self.settlingOffset(progress: progress))
-    }
-}
-
-// Contract toward the droplet with one vector mask, avoiding thousands of per-frame tiles.
-struct CodexDissolve: AnimatableModifier {
-    static let duration = 0.36
-    var progress: CGFloat
-    @Environment(\.accessibilityReduceMotion) private var reduced
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-    func body(content: Content) -> some View {
-        content.mask {
-            if reduced {
-                Color.white.opacity(1 - Double(min(1, max(0, progress))))
-            } else {
-                GeometryReader { geometry in
-                    CodexCardReveal.outline(size: geometry.size, progress: progress)
-                        .fill(.white.opacity(Double(min(1, max(0, (1 - progress) * 5)))))
-                }
-            }
         }
     }
 }

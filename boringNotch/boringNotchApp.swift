@@ -56,11 +56,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var window: NSWindow?
     let vm: BoringViewModel = .init()
     @ObservedObject var coordinator = BoringViewCoordinator.shared
-    var quickShareService = QuickShareService.shared
     var whatsNewWindow: NSWindow?
     var timer: Timer?
-    var closeNotchTask: Task<Void, Never>?
-    private var previousScreens: [NSScreen]?
     private var onboardingWindowController: NSWindowController?
     private var screenLockedObserver: Any?
     private var screenUnlockedObserver: Any?
@@ -115,6 +112,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @MainActor
     func onScreenLocked(_ notification: Notification) {
         isScreenLocked = true
+        vm.dismissCamera()
+        viewModels.values.forEach { $0.dismissCamera() }
         if !Defaults[.showOnLockScreen] {
             cleanupWindows()
         } else {
@@ -155,6 +154,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         Task {
             try? await Task.sleep(for: .milliseconds(150))
             await MainActor.run {
+                guard !self.isScreenLocked else { return }
                 if Defaults[.showOnAllDisplays] {
                     self.windows.values.forEach { window in
                         if let skyWindow = window as? BoringNotchSkyLightWindow {
@@ -238,19 +238,27 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         
+        detector.onDragExitsNotchRegion = { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                let target = Defaults[.showOnAllDisplays] ? self.viewModels[uuid] : self.vm
+                if target?.screenUUID == uuid { target?.scheduleClose(after: .milliseconds(500)) }
+            }
+        }
+
         dragDetectors[uuid] = detector
         detector.startMonitoring()
     }
 
     private func handleDragEntersNotchRegion(onScreen screen: NSScreen) {
-        guard let uuid = screen.displayUUID else { return }
-        
+        guard Defaults[.boringShelf], let uuid = screen.displayUUID else { return }
+
         if Defaults[.showOnAllDisplays], let viewModel = viewModels[uuid] {
             viewModel.open()
-            coordinator.currentView = .shelf
+            viewModel.currentView = .shelf
         } else if !Defaults[.showOnAllDisplays], let windowScreen = window?.screen, screen == windowScreen {
             vm.open()
-            coordinator.currentView = .shelf
+            vm.currentView = .shelf
         }
     }
 
@@ -259,6 +267,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let styleMask: NSWindow.StyleMask = [.borderless, .nonactivatingPanel, .utilityWindow, .hudWindow]
         
         let window = BoringNotchSkyLightWindow(contentRect: rect, styleMask: styleMask, backing: .buffered, defer: false)
+        window.followTransitions(of: viewModel)
         
         // Enable SkyLight only when screen is locked
         if isScreenLocked {
@@ -387,7 +396,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         KeyboardShortcuts.onKeyDown(for: .toggleSneakPeek) { [weak self] in
-            guard let self = self else { return }
+            guard let self, MusicManager.shared.isMusicSource, MusicManager.shared.isPlaying else { return }
             if Defaults[.sneakPeekStyles] == .inline {
                 let newStatus = !self.coordinator.expandingView.show
                 self.coordinator.toggleExpandingView(status: newStatus, type: .music)
@@ -406,41 +415,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
                 let mouseLocation = NSEvent.mouseLocation
 
-                var viewModel = self.vm
-
+                let viewModel: BoringViewModel
                 if Defaults[.showOnAllDisplays] {
-                    for screen in NSScreen.screens {
-                        if screen.frame.contains(mouseLocation) {
-                            if let uuid = screen.displayUUID, let screenViewModel = self.viewModels[uuid] {
-                                viewModel = screenViewModel
-                                break
-                            }
-                        }
-                    }
+                    guard let uuid = NSScreen.screens.first(where: { $0.frame.contains(mouseLocation) })?.displayUUID,
+                          let target = self.viewModels[uuid] else { return }
+                    viewModel = target
+                } else {
+                    guard self.window != nil else { return }
+                    viewModel = self.vm
                 }
-
-                self.closeNotchTask?.cancel()
-                self.closeNotchTask = nil
 
                 switch viewModel.notchState {
                 case .closed:
-                    await MainActor.run {
-                        viewModel.open()
-                    }
-
-                    let task = Task { [weak viewModel] in
-                        do {
-                            try await Task.sleep(for: .seconds(3))
-                            await MainActor.run {
-                                viewModel?.close()
-                            }
-                        } catch { }
-                    }
-                    self.closeNotchTask = task
+                    viewModel.open()
+                    viewModel.scheduleClose(after: .seconds(3))
                 case .open:
-                    await MainActor.run {
-                        viewModel.close()
-                    }
+                    viewModel.close()
                 }
             }
         }
@@ -448,16 +438,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // Seed startup before the first window; lock notifications only cover later changes.
         // shortcut: the optional lock flag falls back to unlocked if macOS stops providing it.
         isScreenLocked = (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool ?? false
-        if !Defaults[.showOnAllDisplays] && (!isScreenLocked || Defaults[.showOnLockScreen]) {
-            let viewModel = self.vm
-            let window = createBoringNotchWindow(
-                for: NSScreen.main ?? NSScreen.screens.first!, with: viewModel)
-            self.window = window
-            adjustWindowPosition(changeAlpha: true)
-        } else {
-            adjustWindowPosition(changeAlpha: true)
-        }
-
+        adjustWindowPosition(changeAlpha: true)
         setupDragDetectors()
 
         if coordinator.firstLaunch {
@@ -473,7 +454,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        previousScreens = NSScreen.screens
         animateNotchActivation()
     }
 
@@ -494,22 +474,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func screenConfigurationDidChange() {
-        let currentScreens = NSScreen.screens
-
-        let screensChanged =
-            currentScreens.count != previousScreens?.count
-            || Set(currentScreens.compactMap { $0.displayUUID })
-                != Set(previousScreens?.compactMap { $0.displayUUID } ?? [])
-            || Set(currentScreens.map { $0.frame }) != Set(previousScreens?.map { $0.frame } ?? [])
-
-        previousScreens = currentScreens
-
-        if screensChanged {
-            DispatchQueue.main.async { [weak self] in
-                self?.cleanupWindows()
-                self?.adjustWindowPosition()
-                self?.setupDragDetectors()
-            }
+        // Visible frames and safe areas can change without a display ID or resolution change.
+        DispatchQueue.main.async { [weak self] in
+            self?.adjustWindowPosition()
+            self?.setupDragDetectors()
         }
     }
 
@@ -544,22 +512,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 }
 
                 if let window = windows[uuid], let viewModel = viewModels[uuid] {
+                    viewModel.updateScreen(uuid)
                     positionWindow(window, on: screen, changeAlpha: changeAlpha)
-
-                    if viewModel.notchState == .closed {
-                        viewModel.close()
-                    }
                 }
             }
         } else {
             let selectedScreen: NSScreen
 
             if let preferredScreen = NSScreen.screen(withUUID: coordinator.preferredScreenUUID ?? "") {
-                coordinator.selectedScreenUUID = coordinator.preferredScreenUUID ?? ""
+                if coordinator.selectedScreenUUID != preferredScreen.displayUUID {
+                    coordinator.selectedScreenUUID = preferredScreen.displayUUID ?? ""
+                }
                 selectedScreen = preferredScreen
             } else if Defaults[.automaticallySwitchDisplay], let mainScreen = NSScreen.main,
                       let mainUUID = mainScreen.displayUUID {
-                coordinator.selectedScreenUUID = mainUUID
+                if coordinator.selectedScreenUUID != mainUUID { coordinator.selectedScreenUUID = mainUUID }
                 selectedScreen = mainScreen
             } else {
                 // Transparent hosting views still animate; release the unavailable display's window.
@@ -568,20 +535,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
 
-            vm.screenUUID = selectedScreen.displayUUID
-            vm.notchSize = getClosedNotchSize(screenUUID: selectedScreen.displayUUID)
+            vm.updateScreen(selectedScreen.displayUUID)
 
             if window == nil {
                 window = createBoringNotchWindow(for: selectedScreen, with: vm)
             }
 
-            if let window = window {
-                positionWindow(window, on: selectedScreen, changeAlpha: changeAlpha)
-
-                if vm.notchState == .closed {
-                    vm.close()
-                }
-            }
+            if let window { positionWindow(window, on: selectedScreen, changeAlpha: changeAlpha) }
         }
     }
 

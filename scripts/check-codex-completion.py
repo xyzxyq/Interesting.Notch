@@ -14,7 +14,9 @@ import OSLog
 @MainActor final class CodexActivity {
     static let log = Logger(subsystem: "notch-completion-check", category: "Codex")
     var completionSequence = 0
+    var effort = 6
     var enabled = true
+    var presentationEnabled: Bool { enabled }
     var preview: String? = nil
 }
 enum CodexCompletionCue {
@@ -22,6 +24,10 @@ enum CodexCompletionCue {
     static let ribbonDuration = 1.5
 }
 @MainActor final class Fixture {
+    struct Motion { var energySavingActive = false }
+    var motion = Motion()
+    var liquidDepth: CGFloat = 0
+    var codexEffectsEnabled: Bool { codex.presentationEnabled }
     let codex = CodexActivity()
     var rocketSurfaceAvailable = false
     var running = false
@@ -30,6 +36,7 @@ enum CodexCompletionCue {
     var handledCompletion = 0
     var rocketProgress: CGFloat = 0
     var flameActive = false
+    var flightEffort = -1
     var confettiActive = false { didSet { if confettiActive { emissions += 1 } } }
     var emissions = 0
     func animate() async {
@@ -55,7 +62,13 @@ BODY
         assert(f.emissions == 1, "Surface change replayed an already emitted cue")
         f.codex.completionSequence = 2
         f.running = true
+        task = Task { await f.animate() }
+        try await Task.sleep(for: .milliseconds(40))
+        task.cancel(); await task.value
+        assert(!f.flameActive, "A cancelled start must not light a stale flame")
+        let began = ContinuousClock.now
         await f.animate()
+        assert(f.flameActive && f.flightEffort == 6 && began.duration(to: .now) < .milliseconds(650))
         assert(f.handledCompletion == 1 && f.emissions == 1, "Running branch consumed pending completion")
         f.running = false
         await f.animate()

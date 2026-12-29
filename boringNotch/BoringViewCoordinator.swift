@@ -27,13 +27,6 @@ struct sneakPeek {
     var icon: String = ""
 }
 
-struct SharedSneakPeek: Codable {
-    var show: Bool
-    var type: String
-    var value: String
-    var icon: String
-}
-
 enum BrowserType {
     case chromium
     case safari
@@ -50,12 +43,8 @@ struct ExpandedItem {
 class BoringViewCoordinator: ObservableObject {
     static let shared = BoringViewCoordinator()
 
-    @Published var currentView: NotchViews = .home
     @Published var helloAnimationRunning: Bool = false
     @Published private(set) var immersiveFocusStartedAt: Date? = nil
-    private var sneakPeekDispatch: DispatchWorkItem?
-    private var expandingViewDispatch: DispatchWorkItem?
-    private var hudEnableTask: Task<Void, Never>?
 
     @AppStorage("firstLaunch") var firstLaunch: Bool = true
     @AppStorage("showWhatsNew") var showWhatsNew: Bool = true
@@ -66,9 +55,6 @@ class BoringViewCoordinator: ObservableObject {
         didSet {
             if !alwaysShowTabs {
                 openLastTabByDefault = false
-                if ShelfStateViewModel.shared.isEmpty || !Defaults[.openShelfByDefault] {
-                    currentView = .home
-                }
             }
         }
     }
@@ -104,6 +90,7 @@ class BoringViewCoordinator: ObservableObject {
     private var immersiveFocusCancellable: AnyCancellable?
 
     private init() {
+        _ = FocusHistory.shared
         updateFocusSession(enabled: Defaults[.immersiveFocusEnabled])
         immersiveFocusCancellable = Defaults.publisher(.immersiveFocusEnabled)
             .receive(on: DispatchQueue.main)
@@ -111,8 +98,7 @@ class BoringViewCoordinator: ObservableObject {
                 guard let self else { return }
                 self.updateFocusSession(enabled: change.newValue)
                 guard change.newValue else { return }
-                if self.sneakPeek.type == .music { self.sneakPeek.show = false }
-                if self.expandingView.type == .music { self.expandingView.show = false }
+                self.hideMusicPreview()
             }
         // Perform migration from name-based to UUID-based storage
         if preferredScreenUUID == nil, let legacyName = legacyPreferredScreenName {
@@ -149,103 +135,69 @@ class BoringViewCoordinator: ObservableObject {
                 }
             }
         }
-        XPCHelperClient.shared.startMonitoringAccessibilityAuthorization()
-
-        // Observe changes to hudReplacement
+        // Defaults sends the current preference immediately, including at launch.
         hudReplacementCancellable = Defaults.publisher(.hudReplacement)
-            .sink { [weak self] change in
+            .map(\.newValue).removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { enabled in
+                let client = XPCHelperClient.shared
+                guard enabled else {
+                    client.stopMonitoringAccessibilityAuthorization()
+                    MediaKeyInterceptor.shared.stop()
+                    return
+                }
                 Task { @MainActor in
-                    guard let self = self else { return }
-
-                    self.hudEnableTask?.cancel()
-                    self.hudEnableTask = nil
-
-                    if change.newValue {
-                        self.hudEnableTask = Task { @MainActor in
-                            let granted = await XPCHelperClient.shared.ensureAccessibilityAuthorization(promptIfNeeded: false)
-                            if Task.isCancelled { return }
-
-                            if granted {
-                                await MediaKeyInterceptor.shared.start()
-                            } else {
-                                Defaults[.hudReplacement] = false
-                            }
-                        }
-                    } else {
-                        MediaKeyInterceptor.shared.stop()
-                    }
+                    let granted = await client.isAccessibilityAuthorized()
+                    guard Defaults[.hudReplacement] else { return }
+                    guard granted else { Defaults[.hudReplacement] = false; return }
+                    client.startMonitoringAccessibilityAuthorization()
+                    await MediaKeyInterceptor.shared.start()
                 }
             }
 
-        Task { @MainActor in
-            helloAnimationRunning = firstLaunch
-
-            if Defaults[.hudReplacement] {
-                let authorized = await XPCHelperClient.shared.isAccessibilityAuthorized()
-                if !authorized {
-                    Defaults[.hudReplacement] = false
-                } else {
-                    await MediaKeyInterceptor.shared.start(promptIfNeeded: false)
-                }
-            }
-        }
+        helloAnimationRunning = firstLaunch
     }
-    
+
     private func updateFocusSession(enabled: Bool) {
         let stored = Defaults[.immersiveFocusStartedAt]
-        let start = ImmersiveFocus.sessionStart(enabled: enabled, stored: stored)
+        let now = Date()
+        if !enabled, let active = immersiveFocusStartedAt {
+            FocusHistory.shared.record(from: active, to: now)
+        }
+        let start = ImmersiveFocus.sessionStart(enabled: enabled, stored: stored, now: now)
         if stored != start { Defaults[.immersiveFocusStartedAt] = start }
         if immersiveFocusStartedAt != start { immersiveFocusStartedAt = start }
-    }
-
-    @objc func sneakPeekEvent(_ notification: Notification) {
-        let decoder = JSONDecoder()
-        if let decodedData = try? decoder.decode(
-            SharedSneakPeek.self, from: notification.userInfo?.first?.value as! Data)
-        {
-            let contentType =
-                decodedData.type == "brightness"
-                ? SneakContentType.brightness
-                : decodedData.type == "volume"
-                    ? SneakContentType.volume
-                    : decodedData.type == "backlight"
-                        ? SneakContentType.backlight
-                        : decodedData.type == "mic"
-                            ? SneakContentType.mic : SneakContentType.brightness
-
-            let formatter = NumberFormatter()
-            formatter.locale = Locale(identifier: "en_US_POSIX")
-            formatter.numberStyle = .decimal
-            let value = CGFloat((formatter.number(from: decodedData.value) ?? 0.0).floatValue)
-            let icon = decodedData.icon
-
-            print("Decoded: \(decodedData), Parsed value: \(value)")
-
-            toggleSneakPeek(status: decodedData.show, type: contentType, value: value, icon: icon)
-
-        } else {
-            print("Failed to decode JSON data")
-        }
     }
 
     func toggleSneakPeek(
         status: Bool, type: SneakContentType, duration: TimeInterval = 1.5, value: CGFloat = 0,
         icon: String = ""
     ) {
-        sneakPeekDuration = duration
-        if status && type == .music && Defaults[.immersiveFocusEnabled] { return }
-        if type != .music {
-            // close()
-            if !Defaults[.hudReplacement] {
-                return
-            }
+        if type == .music {
+            guard !status || (!Defaults[.immersiveFocusEnabled] && !systemPreviewVisible) else { return }
+            guard status || sneakPeek.type == .music else { return }
+        } else {
+            guard Defaults[.hudReplacement] else { return }
         }
+        if status && expandingView.show && expandingView.type == .music { expandingView.show = false }
+        sneakPeekDuration = duration
         withAnimation(NotchMotionEnvironment.transientAnimation) {
             sneakPeek = .init(show: status, type: type, value: value, icon: icon)
         }
 
         if type == .mic {
             currentMicStatus = value == 1
+        }
+    }
+
+    private var systemPreviewVisible: Bool {
+        (sneakPeek.show && sneakPeek.type != .music) || (expandingView.show && expandingView.type != .music)
+    }
+
+    func hideMusicPreview() {
+        withAnimation(NotchMotionEnvironment.transientAnimation) {
+            if sneakPeek.show && sneakPeek.type == .music { sneakPeek.show = false }
+            if expandingView.show && expandingView.type == .music { expandingView.show = false }
         }
     }
 
@@ -283,7 +235,11 @@ class BoringViewCoordinator: ObservableObject {
         value: CGFloat = 0,
         browser: BrowserType = .chromium
     ) {
-        if status && type == .music && Defaults[.immersiveFocusEnabled] { return }
+        if type == .music {
+            guard !status || (!Defaults[.immersiveFocusEnabled] && !systemPreviewVisible) else { return }
+            guard status || expandingView.type == .music else { return }
+        }
+        if status && sneakPeek.show && sneakPeek.type == .music { sneakPeek.show = false }
         withAnimation(NotchMotionEnvironment.transientAnimation) {
             expandingView = .init(show: status, type: type, value: value, browser: browser)
         }
@@ -306,9 +262,5 @@ class BoringViewCoordinator: ObservableObject {
                 expandingViewTask?.cancel()
             }
         }
-    }
-    
-    func showEmpty() {
-        currentView = .home
     }
 }

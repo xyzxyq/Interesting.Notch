@@ -116,10 +116,8 @@ struct MusicEdgePlayback {
 
 struct MusicEdgeFrame: View {
     static let waterSampleCount = 120
-    // Keep 40 points for the strongest mist and preserve fractional alignment during spring overshoot.
-    static func drawingPadding(rocket: CGFloat) -> CGFloat {
-        24 + 48 * rocket - (rocket >= 1 ? 32 : 0)
-    }
+    // A changing inset can reach the Canvas one frame before SwiftUI resizes it.
+    static let drawingPadding: CGFloat = 28
     private static let waterHarmonics = (0..<waterSampleCount).map { i -> (Double, Double, Double, Double) in
         let f = Double(i) / Double(waterSampleCount)
         return (sin(f * .pi * 10), cos(f * .pi * 10), sin(f * .pi * 18), cos(f * .pi * 18))
@@ -141,15 +139,18 @@ struct MusicEdgeFrame: View {
     let color: Color
     let reduced: Bool
     var sky = true
+    var visibility = 1.0
     var body: some View {
         Canvas { context, size in
-            let rect = CGRect(origin: .zero, size: size).insetBy(dx: Self.drawingPadding(rocket: shape.rocket), dy: Self.drawingPadding(rocket: shape.rocket))
+            guard visibility > 0, style != "off" else { return }
+            // Fade in the same draw pass so the moving outline never becomes a separate opacity layer.
+            context.opacity *= visibility
+            let rect = CGRect(origin: .zero, size: size).insetBy(dx: Self.drawingPadding, dy: Self.drawingPadding)
             guard rect.width > 0, rect.height > 0 else { return }
             let outline = shape.path(in: rect)
             var mask = Path(CGRect(origin: .zero, size: size)); mask.addPath(outline)
             context.clip(to: mask, style: FillStyle(eoFill: true))
             let e = min(1, max(0, energy))
-            guard style != "off" else { return }
             let isWater = style.hasPrefix("water")
             let isColorWater = style == "waterColor"
             let waterInk: GraphicsContext.Shading = .color(style == "waterWhite" ? .white : .black)
@@ -266,7 +267,7 @@ struct MusicEdgeFrame: View {
             context.drawLayer { layer in
                 layer.translateBy(x: x, y: y)
                 layer.scaleBy(x: scale, y: scale)
-                layer.opacity = presence
+                layer.opacity *= presence
                 layer.addFilter(.blur(radius: 0.65))
                 layer.fill(cloud, with: .linearGradient(Gradient(colors: [
                     .white.opacity(0.55), WaterWave.colors[i].opacity(0.30), .clear
@@ -322,7 +323,8 @@ final class MusicEdgePhase {
 struct MusicEdgeEffect: View, Animatable {
     var shape: NotchShape
     var isVisible = true
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
+    var yieldsToRocket = false
+    var animatableData: NotchShape.AnimatableData {
         get { shape.animatableData }
         set { shape.animatableData = newValue }
     }
@@ -339,18 +341,23 @@ struct MusicEdgeEffect: View, Animatable {
     @State private var audioConsumer = UUID()
     @State private var phase = MusicEdgePhase()
     private var musicPlaying: Bool { music.isMusicSource && music.isPlaying }
-    private var captureKey: String { "\(onScreen && isVisible && style != "off" && reactive && musicPlaying && !reduced && !motion.suspended)-\(music.bundleIdentifier ?? "")" }
+    private var visibility: Double {
+        guard isVisible else { return 0 }
+        return yieldsToRocket ? min(1, max(0, 1 - shape.rocket * 1.6)) : 1
+    }
+    private var needsAudio: Bool { onScreen && visibility > 0 && style != "off" && reactive && musicPlaying && !reduced && !motion.suspended }
+    private var captureKey: String { "\(needsAudio)-\(music.bundleIdentifier ?? "")" }
     var body: some View {
         let playback = MusicEdgePlayback(style: style, alwaysOn: alwaysOn, playing: musicPlaying, energy: reactive ? audio.energy : 0)
-        let paused = !onScreen || !isVisible || motion.suspended || !playback.visible || reduced
+        let paused = !onScreen || visibility == 0 || motion.suspended || !playback.visible || reduced
         TimelineView(.animation(minimumInterval: playback.frameInterval(lowPower: motion.lowPower), paused: paused)) { clock in
             let elapsed = music.elapsedTime + (musicPlaying ? max(0, clock.date.timeIntervalSince(music.timestampDate)) * max(0, music.playbackRate) : 0)
             let ending = CompactLyrics.dissolve(at: elapsed, duration: music.songDuration)
             let period = CompactLyrics.timeOfDay(at: clock.date)
             let tint: Color = period == .dusk ? Color(red: 0.95, green: 0.80, blue: 0.67) : period == .day ? Color(red: 0.97, green: 0.94, blue: 0.86) : Color(white: period == .dawn ? 0.70 : 0.88)
             MusicEdgeFrame(shape: shape, style: style, strength: playback.ambient ? strength * 0.75 : strength, energy: musicPlaying && reactive ? audio.energy : 0,
-                           phase: phase.value(at: clock.date), color: tint, reduced: reduced, sky: sky)
-                .opacity(!isVisible || !playback.visible ? 0 : alwaysOn && style.hasPrefix("water") ? 0.75 + (musicPlaying ? 0.25 * (1-ending) : 0) : (1-ending) * min(1, max(0, elapsed / 2)))
+                           phase: phase.value(at: clock.date), color: tint, reduced: reduced, sky: sky, visibility: visibility)
+                .opacity(!playback.visible ? 0 : alwaysOn && style.hasPrefix("water") ? 0.75 + (musicPlaying ? 0.25 * (1-ending) : 0) : (1-ending) * min(1, max(0, elapsed / 2)))
                 .animation(.easeInOut(duration: 0.8), value: musicPlaying)
                 .animation(.easeInOut(duration: 0.8), value: alwaysOn)
         }
@@ -368,9 +375,8 @@ struct MusicEdgeEffect: View, Animatable {
             phase.update(target: MusicEdgePlayback(style: style, alwaysOn: alwaysOn,
                 playing: musicPlaying, energy: energy).speed, paused: false, at: .now)
         }
-        .padding(-MusicEdgeFrame.drawingPadding(rocket: shape.rocket))
         .allowsHitTesting(false)
-        .task(id: captureKey) { audio.setDemand(audioConsumer, bundleID: music.bundleIdentifier, active: onScreen && isVisible && style != "off" && reactive && musicPlaying && !reduced && !motion.suspended) }
+        .task(id: captureKey) { audio.setDemand(audioConsumer, bundleID: music.bundleIdentifier, active: needsAudio) }
     }
 }
 

@@ -1,6 +1,137 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Card replies go to the original chat. During active work, Codex reads them next turn." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Card replies go to the original chat. During active work, Codex reads them next turn."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "卡片回复会排入原对话。任务进行中时，Codex 会在下一轮读取。"}}}},
+    "Queue reply" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Queue reply"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "排队发送"}}}},
+    "Queued in Codex" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Queued in Codex"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已加入 Codex 队列"}}}},
+    "System Share Menu" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "System Share Menu"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "系统共享菜单"}}}},
+    "Choose files to share via %@" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Choose files to share via %@"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "选择要通过“%@”共享的文件"}}}},
+    "System playback is unavailable. Using Apple Music for now." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "System playback is unavailable. Using Apple Music for now."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "暂时无法跟随系统播放，已切换到 Apple Music。"}}}},
+    "Send selection" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Send selection"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "发送所选项"}}}},
+    "Not playing" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Not playing"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "未在播放"}}}},
+    "Home" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Home"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "主页"}}}},
+    "Camera access required" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Camera access required"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "需要摄像头权限"}}}},
+    "Allow camera access in System Settings to use the mirror." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Allow camera access in System Settings to use the mirror."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "请在系统设置中允许摄像头访问，以使用镜子。"}}}},
+    "Open Settings" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Open Settings"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "打开设置"}}}},
+    "Camera unavailable" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Camera unavailable"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "摄像头不可用"}}}},
+    "Preview request" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Preview request"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "交互预览"}}}},
+    "What would you like to improve first?" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "What would you like to improve first?"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "你希望先完善哪一部分？"}}}},
+    "The reminder and card design" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "The reminder and card design"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "提醒和卡片的外观"}}}},
+    "Request reliability" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Request reliability"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "请求的可靠性"}}}},
+    "Both together" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Both together"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "两项一起改"}}}},
+    "Couldn’t send. Try again." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Couldn’t send. Try again."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "回答提交失败，请重试。"}}}},
+    "Codex effects are off" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Codex effects are off"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "Codex 动效已关闭"}}}},
+    "Energy saver paused Codex reminders and effects" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Energy saver paused Codex reminders and effects"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "智能节能中 · Codex 提醒与动效已暂停"}}}},
+    "Focus is hiding Codex reminders and effects" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Focus is hiding Codex reminders and effects"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "沉浸专注中 · Codex 提醒与动效已隐藏"}}}},
+    "Live status returns after the 20-second preview" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Live status returns after the 20-second preview"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "视觉预览 · 20 秒后恢复实时状态"}}}},
+    "Codex bridge disconnected" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Codex bridge disconnected"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "未连接 Codex 状态桥接服务"}}}},
+    "Bridge active. Waiting for Codex task data." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Bridge active. Waiting for Codex task data."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "桥接服务已启动，正在等待 Codex 任务数据。"}}}},
+    "Local tasks are read-only. Answer requests in Codex." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Local tasks are read-only. Answer requests in Codex."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已连接本机任务（只读）。请在 Codex 中回复。"}}}},
+    "No active Codex tasks" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No active Codex tasks"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "Codex 当前没有运行中的任务"}}}},
+    "Unknown effort" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Unknown effort"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "思考强度未知"}}}},
+    "Click the fish to open or close a pending request." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Click the fish to open or close a pending request."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "点一下小鱼展开请求，再点一下收起。"}}}},
+    "Codex rocket and reminders" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Codex rocket and reminders"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "Codex 火箭与交互提醒"}}}},
+    "The flame shows reasoning effort. Speed lines appear at high effort and above." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "The flame shows reasoning effort. Speed lines appear at high effort and above."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "火箭尾焰表示思考强度。达到「高」及以上时会出现速度线。"}}}},
+    "Little fish" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Little fish"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "上鱼了"}}}},
+    "Lively" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Lively"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "刚上钩"}}}},
+    "Slowing down" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Slowing down"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "渐渐安静"}}}},
+    "Waiting too long" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Waiting too long"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "等待过久"}}}},
+    "Skeleton" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Skeleton"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "只剩鱼骨"}}}},
+    "Pending requests: %lld" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Pending requests: %lld"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "待处理请求 %lld 条"}}}},
+    "Codex running · %@" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Codex running · %@"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "Codex 正在运行 · %@"}}}},
+    "The fish slows after 2 minutes, goes still after 10, and turns into a skeleton after 20. Resolving a request resets the timer." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "The fish slows after 2 minutes, goes still after 10, and turns into a skeleton after 20. Resolving a request resets the timer."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "小鱼等到 2 分钟会放慢摆尾，10 分钟后静止，20 分钟后变成鱼骨。处理一条请求后重新计时。"}}}},
+    "Heatmap" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Heatmap"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "热力图"}}}},
+    "Daily focus time" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Daily focus time"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "每日专注时长"}}}},
+    "All days" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "All days"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "查看全年"}}}},
+    "No focus sessions on this day." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No focus sessions on this day."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "这一天没有专注记录。"}}}},
+    "4h+" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "4h+"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "4 小时以上"}}}},
+    "Totals include only the part of each session in this period." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Totals include only the part of each session in this period."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "下方显示完整记录，合计仅统计所选时段内的专注时间。"}}}},
+    "Smart energy saving" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Smart energy saving"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "智能节能"}}}},
+    "Current status" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Current status"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "当前状态"}}}},
+    "Saving energy" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Saving energy"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在节能"}}}},
+    "Normal operation" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Normal operation"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正常运行"}}}},
+    "On battery, in Low Power Mode or when the Mac gets hot, effects and Codex reminders pause. They resume automatically. Pending requests stay open." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "On battery, in Low Power Mode or when the Mac gets hot, effects and Codex reminders pause. They resume automatically. Pending requests stay open."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "使用电池、开启低电量模式或设备过热时，暂停动效和 Codex 提醒，恢复后自动继续。待处理的请求会保留。"}}}},
+    "Toggle immersive focus" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Toggle immersive focus"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "切换沉浸专注"}}}},
+    "Starting focus hides other activities and Codex reminders. Ending focus saves the session on this Mac. Time continues through sleep and restarts." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Starting focus hides other activities and Codex reminders. Ending focus saves the session on this Mac. Time continues through sleep and restarts."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "开始专注后，其他动态和 Codex 提醒会隐藏。睡眠和重启期间也会计时，结束后记录仅保存在这台 Mac 上。"}}}},
+    "Lyric projection appears on external power with the notch closed. Reduce Motion keeps it still." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Lyric projection appears on external power with the notch closed. Reduce Motion keeps it still."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "接通电源且灵动岛收起时才显示歌词投影。开启“减少动态效果”后，投影和专注图标保持静止。"}}}},
+    "Customize shortcuts" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Customize shortcuts"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "自定义快捷键"}}}},
+    "Open the card, choose an answer or hide a reminder." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Open the card, choose an answer or hide a reminder."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "设置打开卡片、选择回答和忽略提醒的快捷键。"}}}},
+    "Change the shortcut for %@ first." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Change the shortcut for %@ first."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "此组合键已用于“%@”，请先更改该快捷键。"}}}},
+    "Set shortcut for %@" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Set shortcut for %@"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "设置“%@”快捷键"}}}},
+    "This shortcut is in use globally. Choose a different one." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "This shortcut is in use globally. Choose a different one."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "此组合键已用于全局快捷键，请换一个组合键。"}}}},
+    "Clear shortcut" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Clear shortcut"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "清除此快捷键"}}}},
+    "Clear shortcut for %@" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Clear shortcut for %@"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "清除“%@”快捷键"}}}},
+    "Open request card" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Open request card"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "打开交互卡片"}}}},
+    "Global shortcut" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Global shortcut"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "全局快捷键"}}}},
+    "When a reminder is visible, this shortcut opens it from any app." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "When a reminder is visible, this shortcut opens it from any app."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "出现小鱼时，可在任意应用中用此快捷键打开卡片。"}}}},
+    "Card controls" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Card controls"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "卡片操作"}}}},
+    "Confirm starts typing or sends your answer. With an empty field it stops editing. Shift-Return adds a line. Closing keeps the reminder. Hiding it never answers or approves a request." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Confirm starts typing or sends your answer. With an empty field it stops editing. Shift-Return adds a line. Closing keeps the reminder. Hiding it never answers or approves a request."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "确认键可进入输入或提交回答。输入框为空时再按一次可退出输入。Shift-Return 换行，输入法选词时不会提交。收起会保留提醒，忽略只隐藏提醒，均不会代为回答或批准请求。"}}}},
+    "Browse requests and options" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Browse requests and options"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "浏览请求和选项"}}}},
+    "Switch requests without losing drafts. Use the option keys to reach choices beyond the first ten. While typing, navigation keys move the cursor." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Switch requests without losing drafts. Use the option keys to reach choices beyond the first ten. While typing, navigation keys move the cursor."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "切换请求时会保留各自的草稿。超过十个选项时，可用上一个和下一个选项键继续选择。输入文字时，方向键用于移动光标。"}}}},
+    "Option shortcuts" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Option shortcuts"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "直接选择选项"}}}},
+    "Press 1–9 or 0 to select, then confirm to send. Click a shortcut to record a new one. Click again or move focus to cancel." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Press 1–9 or 0 to select, then confirm to send. Click a shortcut to record a new one. Click again or move focus to cancel."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "默认按 1–9 和 0 选择前十项，按确认键后才会发送。点按快捷键框录制组合键，再次点按或移开焦点可取消。"}}}},
+    "Restore default shortcuts" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Restore default shortcuts"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "恢复此页默认快捷键"}}}},
+    "Shortcut conflict. %@" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Shortcut conflict. %@"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "快捷键冲突。%@"}}}},
+    "Start typing or send" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Start typing or send"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "开始输入 / 确认回复"}}}},
+    "Next option" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Next option"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "下一个选项"}}}},
+    "Previous option" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Previous option"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "上一个选项"}}}},
+    "Space" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Space"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "空格"}}}},
+    "Unassigned" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Unassigned"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "未设置"}}}},
+    "Press keys…" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Press keys…"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "请按快捷键…"}}}},
+    "Shift-Return is reserved for new lines. Only the conflicting shortcut was cleared." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Shift-Return is reserved for new lines. Only the conflicting shortcut was cleared."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "Shift+Enter 已保留为换行键；与它冲突的旧快捷键已清除，其他设置保持不变。"}}}},
+    "Choose a shortcut not used for editing or by the system." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Choose a shortcut not used for editing or by the system."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "此组合用于文字编辑或系统操作，请选择其他按键。"}}}},
+    "Use a modifier, Return, Escape or a function key to avoid activating this command while typing." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Use a modifier, Return, Escape or a function key to avoid activating this command while typing."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "此操作在输入时也会生效，请使用 ⌘ / ⌃ / ⌥ 组合键、Enter、Esc 或功能键。"}}}},
+    "Click and press a shortcut. Click again or move focus to cancel." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Click and press a shortcut. Click again or move focus to cancel."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "点击后按下组合键；再次点击或移开焦点取消录制。"}}}},
+    "Select option %lld" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Select option %lld"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "选择第 %lld 个选项"}}}},
+    "Key %lld" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Key %lld"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "按键 %lld"}}}},
+    "Focus statistics" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Focus statistics"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "专注统计"}}}},
+    "Period" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Period"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "统计周期"}}}},
+    "Week" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Week"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "周"}}}},
+    "Month" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Month"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "月"}}}},
+    "End focus" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "End focus"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "结束专注"}}}},
+    "Start focus" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Start focus"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "开始专注"}}}},
+    "Couldn’t access focus history. Unsaved sessions will be retried." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Couldn’t access focus history. Unsaved sessions will be retried."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法读写专注记录。尚未保存的记录已暂存，可稍后重试。"}}}},
+    "Retry" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Retry"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "重试"}}}},
+    "Today" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Today"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "今天"}}}},
+    "Previous period" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Previous period"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "上一周期"}}}},
+    "Next period" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Next period"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "下一周期"}}}},
+    "Sessions" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Sessions"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "专注次数"}}}},
+    "Session history" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Session history"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "专注记录"}}}},
+    "No sessions in this period" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "No sessions in this period"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "这段时间还没有专注记录"}}}},
+    "Start focus to track your time here. Records stay on this Mac." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Start focus to track your time here. Records stay on this Mac."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "点击“开始专注”即可计时。记录只保存在这台 Mac 上。"}}}},
+    "Date" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Date"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "日期"}}}},
+    "Focus time" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Focus time"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "专注时长"}}}},
+    "Waiting for Codex" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Waiting for Codex"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在等待 Codex"}}}},
+    "The request will reappear when Codex reconnects." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "The request will reappear when Codex reconnects."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "重新连接后会再次显示待处理的请求。"}}}},
+    "Preview" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Preview"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "预览"}}}},
+    "Fast mode" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Fast mode"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "快速模式"}}}},
+    "Previous request" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Previous request"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "上一条请求"}}}},
+    "Next request" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Next request"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "下一条请求"}}}},
+    "Request %lld of %lld" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Request %lld of %lld"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "第 %lld 条，共 %lld 条"}}}},
+    "Hide this reminder" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Hide this reminder"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "忽略这条提醒"}}}},
+    "Hide all reminders" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Hide all reminders"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "忽略全部提醒"}}}},
+    "Reminder options" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Reminder options"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "提醒选项"}}}},
+    "Hiding a reminder leaves the request open in Codex." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Hiding a reminder leaves the request open in Codex."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "忽略仅隐藏提醒，请求仍可在 Codex 中处理。"}}}},
+    "Close card" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Close card"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "收起卡片"}}}},
+    "Review this request in Codex" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Review this request in Codex"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "请在 Codex 中查看请求"}}}},
+    "This request needs your confirmation in Codex." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "This request needs your confirmation in Codex."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "此操作需要在 Codex 中确认。"}}}},
+    "Disconnected. Your draft is saved in this window." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Disconnected. Your draft is saved in this window."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "连接中断，草稿已保留。重新连接后可发送。"}}}},
+    "Open in Codex" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Open in Codex"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "在 Codex 中打开"}}}},
+    "Write your own answer" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Write your own answer"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "自行输入回答"}}}},
+    "Write a reply" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Write a reply"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "输入回答"}}}},
+    "Send answer" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Send answer"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "发送回答"}}}},
+    "Preview only. No reply is sent." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Preview only. No reply is sent."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "仅供预览，不会发送回答"}}}},
+    "Waiting for confirmation" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Waiting for confirmation"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "等待 Codex 确认"}}}},
+    "4,000 character limit" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "4,000 character limit"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "最多 4000 个字符"}}}},
+    "Reply in Codex" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Reply in Codex"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "请在 Codex 中回复"}}}},
+    "Send" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Send"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "发送"}}}},
+    "Stop editing" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Stop editing"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "退出输入"}}}},
+    "Type a reply" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Type a reply"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "输入回答"}}}},
+    "⇧↩ New line" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "⇧↩ New line"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "⇧↩ 换行"}}}},
+    "Couldn’t send. Check the connection and retry." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Couldn’t send. Check the connection and retry."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "未能发送，请检查连接后重试。"}}}},
+    "Sent. Check Codex before replying again." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Sent. Check Codex before replying again."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "已发送但尚未确认，请先在 Codex 中查看，避免重复提交。"}}}},
+    "Couldn’t open Codex. Check that it’s installed." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Couldn’t open Codex. Check that it’s installed."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "无法打开 Codex，请检查应用是否已安装。"}}}},
+    "Codex request" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Codex request"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "Codex 请求"}}}},
     "%.1f×" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "%.1f×"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "%.1f×"}}}},
     "Playback and controls" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Playback and controls"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "播放与控制"}}}},
     "Music source and player layout" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Music source and player layout"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "音乐来源与播放器按钮布局"}}}},
@@ -11,7 +142,7 @@
     "Activity and appearance" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Activity and appearance"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "动态与外观"}}}},
     "Live activity, previews, music effects, and weather" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Live activity, previews, music effects, and weather"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "实时动态、播放预览、音乐动效与天气"}}}},
     "Codex reminders" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Codex reminders"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "Codex 提醒"}}}},
-    "Task reminders and animation style" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Task reminders and animation style"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "任务提醒与动画样式"}}}},
+    "Task status and fish reminders" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Task status and fish reminders"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "任务状态与「上鱼了」提醒"}}}},
     "Lyrics and timing" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Lyrics and timing"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "歌词选择与时间微调"}}}},
     "Music effects" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Music effects"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "音乐动效"}}}},
     "Weather" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Weather"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "天气"}}}},
@@ -5158,7 +5289,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "选择从搁架共享文件时使用的服务。点击搁架按钮选择文件，或将文件拖到搁架后立即共享。"
+            "value" : "点按暂存器中的共享按钮来选择文件，或将文件拖到按钮上直接共享。"
           }
         }
       }
@@ -5658,7 +5789,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "收起的刘海"
+            "value" : "收起时"
           }
         }
       }
@@ -6758,7 +6889,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "自定义Notch大小 - %.0f"
+            "value" : "自定义高度 %.0f"
           }
         }
       }
@@ -8863,7 +8994,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "启用暂存区"
+            "value" : "启用暂存器"
           }
         }
       }
@@ -9564,7 +9695,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "拖放到搁架的文件将通过此服务共享"
+            "value" : "拖到共享按钮的文件将通过此服务共享"
           }
         }
       }
@@ -12765,7 +12896,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "匹配菜单栏高度"
+            "value" : "与菜单栏等高"
           }
         }
       }
@@ -12865,7 +12996,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "匹配菜单栏高度"
+            "value" : "与菜单栏等高"
           }
         }
       }
@@ -12965,7 +13096,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "匹配真实刘海高度"
+            "value" : "与实体刘海等高"
           }
         }
       }
@@ -15266,7 +15397,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "刘海行为"
+            "value" : "灵动岛交互"
           }
         }
       }
@@ -15366,7 +15497,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "非刘海屏上的刘海高度"
+            "value" : "无刘海屏幕上的高度"
           }
         }
       }
@@ -15466,7 +15597,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "刘海屏上的刘海高度"
+            "value" : "刘海屏上的高度"
           }
         }
       }
@@ -15566,7 +15697,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "刘海尺寸"
+            "value" : "灵动岛尺寸"
           }
         }
       }
@@ -15766,7 +15897,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "展开的刘海"
+            "value" : "展开时"
           }
         }
       }
@@ -15866,7 +15997,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "悬停时展开刘海"
+            "value" : "悬停时展开"
           }
         }
       }
@@ -16066,7 +16197,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "当项目存在时默认打开暂存器"
+            "value" : "有项目时默认打开暂存器"
           }
         }
       }
@@ -17466,7 +17597,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "拖放后从搁架移除"
+            "value" : "拖出后从暂存器移除"
           }
         }
       }
@@ -19268,7 +19399,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "在展开的刘海中显示屏幕提示"
+            "value" : "展开时显示屏幕提示"
           }
         }
       }
@@ -19668,7 +19799,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "在锁定屏幕显示刘海"
+            "value" : "在锁定屏幕显示灵动岛"
           }
         }
       }
@@ -20168,7 +20299,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "在刘海中显示设置图标"
+            "value" : "在灵动岛中显示设置图标"
           }
         }
       }
@@ -20468,7 +20599,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Sneak Peek 在 Notch 下显示媒体标题和艺术家几秒钟。"
+            "value" : "在灵动岛下方短暂显示歌名和歌手。"
           }
         }
       }
@@ -21570,7 +21701,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "切换Notch："
+            "value" : "展开或收起灵动岛"
           }
         }
       }
@@ -21670,7 +21801,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "触发 Sneak Peek："
+            "value" : "显示歌曲预览"
           }
         }
       }
@@ -21770,7 +21901,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "在刘海区域双指向上滑动可收起；关闭“悬停时展开刘海”后，双指向下滑动可展开。"
+            "value" : "双指向上滑动可收起灵动岛。关闭“悬停时展开”后，可双指向下滑动展开。"
           }
         }
       }

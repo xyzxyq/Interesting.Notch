@@ -2,8 +2,10 @@ import Foundation
 import Cocoa
 import AsyncXPCConnection
 
+@MainActor
 final class XPCHelperClient: NSObject {
     nonisolated static let shared = XPCHelperClient()
+    private nonisolated override init() { super.init() }
     
     private let serviceName = "theboringteam.boringnotch.BoringNotchXPCHelper"
     
@@ -14,12 +16,11 @@ final class XPCHelperClient: NSObject {
     
     deinit {
         connection?.invalidate()
-        stopMonitoringAccessibilityAuthorization()
+        monitoringTask?.cancel()
     }
     
     // MARK: - Connection Management (Main Actor Isolated)
     
-    @MainActor
     private func ensureRemoteService() -> RemoteXPCService<BoringNotchXPCHelperProtocol> {
         if let existing = remoteService {
             return existing
@@ -55,12 +56,6 @@ final class XPCHelperClient: NSObject {
         return service
     }
     
-    @MainActor
-    private func getRemoteService() -> RemoteXPCService<BoringNotchXPCHelperProtocol>? {
-        remoteService
-    }
-    
-    @MainActor
     private func notifyAuthorizationChange(_ granted: Bool) {
         guard lastKnownAuthorization != granted else { return }
         lastKnownAuthorization = granted
@@ -72,31 +67,23 @@ final class XPCHelperClient: NSObject {
     }
 
     // MARK: - Monitoring
-    nonisolated func startMonitoringAccessibilityAuthorization(every interval: TimeInterval = 3.0) {
-        // Ensure only one monitor exists
-        stopMonitoringAccessibilityAuthorization()
-        monitoringTask = Task.detached { [weak self] in
-            guard let self = self else { return }
+    func startMonitoringAccessibilityAuthorization(every interval: TimeInterval = 3.0) {
+        guard monitoringTask == nil else { return }
+        monitoringTask = Task { [weak self] in
             while !Task.isCancelled {
-                // Call the helper method periodically which will notify on change
+                do { try await Task.sleep(for: .seconds(interval), tolerance: .milliseconds(300)) }
+                catch { return }
+                guard let self, !Task.isCancelled else { return }
                 _ = await self.isAccessibilityAuthorized()
-                do {
-                    try await Task.sleep(for: .seconds(interval))
-                } catch { break }
             }
         }
     }
 
-    nonisolated func stopMonitoringAccessibilityAuthorization() {
+    func stopMonitoringAccessibilityAuthorization() {
         monitoringTask?.cancel()
         monitoringTask = nil
     }
 
-    // Expose whether the client is actively monitoring (useful for tests/debug)
-    var isMonitoring: Bool {
-        return monitoringTask != nil
-    }
-    
     // MARK: - Accessibility
     
     // The main app owns the CGEvent tap, so TCC must check this process, not XPC.
@@ -104,33 +91,29 @@ final class XPCHelperClient: NSObject {
         Task { _ = await ensureAccessibilityAuthorization(promptIfNeeded: true) }
     }
 
-    nonisolated func isAccessibilityAuthorized() async -> Bool {
+    func isAccessibilityAuthorized() async -> Bool {
         await ensureAccessibilityAuthorization(promptIfNeeded: false)
     }
 
-    nonisolated func ensureAccessibilityAuthorization(promptIfNeeded: Bool) async -> Bool {
-        await MainActor.run {
-            let granted = promptIfNeeded
-                ? AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
-                : AXIsProcessTrusted()
-            notifyAuthorizationChange(granted)
-            if promptIfNeeded && !granted {
-                // TCC may suppress a repeated prompt; always provide a visible route.
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                    NSWorkspace.shared.open(url)
-                }
+    func ensureAccessibilityAuthorization(promptIfNeeded: Bool) async -> Bool {
+        let granted = promptIfNeeded
+            ? AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+            : AXIsProcessTrusted()
+        notifyAuthorizationChange(granted)
+        if promptIfNeeded && !granted {
+            // TCC may suppress a repeated prompt; always provide a visible route.
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                NSWorkspace.shared.open(url)
             }
-            return granted
         }
+        return granted
     }
 
     // MARK: - Keyboard Brightness
     
-    nonisolated func isKeyboardBrightnessAvailable() async -> Bool {
+    func isKeyboardBrightnessAvailable() async -> Bool {
         do {
-            let service = await MainActor.run {
-                ensureRemoteService()
-            }
+            let service = ensureRemoteService()
             return try await service.withContinuation { service, continuation in
                 service.isKeyboardBrightnessAvailable { available in
                     continuation.resume(returning: available)
@@ -141,11 +124,9 @@ final class XPCHelperClient: NSObject {
         }
     }
     
-    nonisolated func currentKeyboardBrightness() async -> Float? {
+    func currentKeyboardBrightness() async -> Float? {
         do {
-            let service = await MainActor.run {
-                ensureRemoteService()
-            }
+            let service = ensureRemoteService()
             let result: NSNumber? = try await service.withContinuation { service, continuation in
                 service.currentKeyboardBrightness { value in
                     continuation.resume(returning: value)
@@ -157,11 +138,9 @@ final class XPCHelperClient: NSObject {
         }
     }
     
-    nonisolated func setKeyboardBrightness(_ value: Float) async -> Bool {
+    func setKeyboardBrightness(_ value: Float) async -> Bool {
         do {
-            let service = await MainActor.run {
-                ensureRemoteService()
-            }
+            let service = ensureRemoteService()
             return try await service.withContinuation { service, continuation in
                 service.setKeyboardBrightness(value) { success in
                     continuation.resume(returning: success)
@@ -174,11 +153,9 @@ final class XPCHelperClient: NSObject {
     
     // MARK: - Screen Brightness
     
-    nonisolated func isScreenBrightnessAvailable() async -> Bool {
+    func isScreenBrightnessAvailable() async -> Bool {
         do {
-            let service = await MainActor.run {
-                ensureRemoteService()
-            }
+            let service = ensureRemoteService()
             return try await service.withContinuation { service, continuation in
                 service.isScreenBrightnessAvailable { available in
                     continuation.resume(returning: available)
@@ -189,11 +166,9 @@ final class XPCHelperClient: NSObject {
         }
     }
     
-    nonisolated func currentScreenBrightness() async -> Float? {
+    func currentScreenBrightness() async -> Float? {
         do {
-            let service = await MainActor.run {
-                ensureRemoteService()
-            }
+            let service = ensureRemoteService()
             let result: NSNumber? = try await service.withContinuation { service, continuation in
                 service.currentScreenBrightness { value in
                     continuation.resume(returning: value)
@@ -205,11 +180,9 @@ final class XPCHelperClient: NSObject {
         }
     }
     
-    nonisolated func setScreenBrightness(_ value: Float) async -> Bool {
+    func setScreenBrightness(_ value: Float) async -> Bool {
         do {
-            let service = await MainActor.run {
-                ensureRemoteService()
-            }
+            let service = ensureRemoteService()
             return try await service.withContinuation { service, continuation in
                 service.setScreenBrightness(value) { success in
                     continuation.resume(returning: success)

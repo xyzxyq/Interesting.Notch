@@ -46,6 +46,7 @@ struct ImmersiveLyricsPanel: NSViewRepresentable {
                         let generation = transitionGeneration
                         NSAnimationContext.runAnimationGroup { context in
                             context.duration = ImmersiveFocus.transitionDuration(enabled: false, reducedMotion: presentation.reduceMotion)
+                            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                             panel.animator().alphaValue = 0
                         } completionHandler: { [weak self, weak panel] in
                             guard let self, let panel, self.panel === panel, self.fadingOut,
@@ -62,12 +63,14 @@ struct ImmersiveLyricsPanel: NSViewRepresentable {
             if reversingExit { transitionGeneration += 1 }
             fadingOut = false
             let width = min(ImmersiveLyricsView.projectionSize.width, max(280, (parent.screen?.frame.width ?? 900) - 80))
-            if panel == nil {
+            let creating = panel == nil
+            if creating {
                 let newPanel = BoringNotchWindow(contentRect: .zero,
                     styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
                 newPanel.ignoresMouseEvents = true
                 newPanel.hidesOnDeactivate = false
                 let host = NSHostingView(rootView: presentation.content)
+                host.sizingOptions = []
                 newPanel.contentView = host
                 hosting = host
                 panel = newPanel
@@ -87,11 +90,11 @@ struct ImmersiveLyricsPanel: NSViewRepresentable {
                 parent.addChildWindow(panel, ordered: .below)
             }
             if !panel.isVisible { panel.orderFrontRegardless() }
-            if panel.alphaValue < 1 || reversingExit {
+            if (creating && panel.alphaValue < 1) || reversingExit {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = presentation.allowsFocusTransition
                         ? ImmersiveFocus.transitionDuration(enabled: true, reducedMotion: presentation.reduceMotion) : 0
-                    context.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
+                    context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
                     panel.animator().alphaValue = 1
                 }
             }

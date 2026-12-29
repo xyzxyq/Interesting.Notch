@@ -9,7 +9,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 env = dict(os.environ, DEVELOPER_DIR='/Applications/Xcode.app/Contents/Developer')
 content = (root / 'boringNotch/ContentView.swift').read_text()
-gestures = content.split('    private func handleDownGesture', 1)[1].split('\n}\n\nstruct FullScreenDropDelegate', 1)[0]
+gestures = content.split('    private func handleDownGesture', 1)[1].split('\n}\n\nstruct GeneralDropTargetDelegate', 1)[0]
 gestures = '    func handleDownGesture' + gestures.replace('private func handleUpGesture', 'func handleUpGesture')
 motion = (root / 'boringNotch/components/Notch/NotchShape.swift').read_text().split('// One shared observer set', 1)[1]
 lottie = (root / 'boringNotch/components/LottieView.swift').read_text()

@@ -13,9 +13,9 @@ struct InlineHUD: View {
     @Binding var type: SneakContentType
     @Binding var value: CGFloat
     @Binding var icon: String
-    @Binding var hoverAnimation: Bool
-    @Binding var gestureProgress: CGFloat
     var body: some View {
+        // The hover target stays put as the pointer crosses the volume slider.
+        let sideWidth: CGFloat = Defaults[.showClosedNotchHUDPercentage] ? 100 : 88
         HStack {
             HStack(spacing: 5) {
                 Group {
@@ -61,11 +61,11 @@ struct InlineHUD: View {
                     .allowsTightening(true)
                     .contentTransition(.numericText())
             }
-            .frame(width: 100 - (hoverAnimation ? 0 : 12) + gestureProgress / 2, height: vm.notchSize.height - (hoverAnimation ? 0 : 12), alignment: .leading)
+            .frame(width: sideWidth, alignment: .leading)
             
             Rectangle()
                 .fill(.black)
-                .frame(width: vm.closedNotchSize.width - 20)
+                .frame(width: max(0, vm.closedNotchSize.width - 20))
             
             HStack {
                 if (type == .mic) {
@@ -106,9 +106,9 @@ struct InlineHUD: View {
                 }
             }
             .padding(.trailing, 4)
-            .frame(width: 100 - (hoverAnimation ? 0 : 12) + gestureProgress / 2, height: vm.closedNotchSize.height - (hoverAnimation ? 0 : 12), alignment: .center)
+            .frame(width: sideWidth, alignment: .center)
         }
-        .frame(height: vm.closedNotchSize.height + (hoverAnimation ? 8 : 0), alignment: .center)
+        .frame(height: vm.closedNotchSize.height, alignment: .center)
     }
     
     func SpeakerSymbol(_ value: CGFloat) -> String {
@@ -154,7 +154,7 @@ struct InlineHUD: View {
 }
 
 #Preview {
-    InlineHUD(type: .constant(.brightness), value: .constant(0.4), icon: .constant(""), hoverAnimation: .constant(false), gestureProgress: .constant(0))
+    InlineHUD(type: .constant(.brightness), value: .constant(0.4), icon: .constant(""))
         .padding(.horizontal, 8)
         .background(Color.black)
         .padding()

@@ -42,22 +42,6 @@ import AppKit
             }
         }
 
-        assert(CodexMergeMotion.scale(for: 1) == 1)
-        assert(CodexMergeMotion.scale(for: 2) > CodexMergeMotion.scale(for: 1))
-        assert(CodexMergeMotion.scale(for: 3) > CodexMergeMotion.scale(for: 2))
-        assert(CodexMergeMotion.scale(for: 100) <= 1.7)
-        assert(CodexMergeMotion.absorbed(at: 0) == 0)
-        assert(CodexMergeMotion.absorbed(at: CodexMergeMotion.duration) == 1)
-        assert(CodexMergeMotion.sample(at: 0).radius == 0)
-        assert(CodexMergeMotion.sample(at: CodexMergeMotion.duration).radius == 0)
-        assert(abs(CodexMergeMotion.sample(at: CodexMergeMotion.duration).pulse) < 0.0001)
-        var lastTravel: CGFloat = 0
-        for t in stride(from: 0.0, through: CodexMergeMotion.duration, by: 0.01) {
-            let merge = CodexMergeMotion.sample(at: t)
-            assert(merge.travel >= lastTravel && merge.travel <= 1)
-            assert(merge.radius >= 0 && merge.radius <= 7 && abs(merge.pulse) <= 0.1)
-            lastTravel = merge.travel
-        }
         assert(CodexActivity.shouldDismissRequests(enabled: true, preview: nil, connected: true, pendingCount: 0))
         assert(!CodexActivity.shouldDismissRequests(enabled: true, preview: nil, connected: true, pendingCount: 1))
         assert(!CodexActivity.shouldDismissRequests(enabled: true, preview: nil, connected: false, pendingCount: 0))
@@ -123,15 +107,17 @@ import AppKit
         assert(phase.value(at: base.addingTimeInterval(300)) == frozen)
         phase.update(target: 1, paused: false, at: base.addingTimeInterval(300))
         assert(phase.value(at: base.addingTimeInterval(300)) == frozen)
-        assert(abs(CodexDropMotion.reminder(at: 120).offset) < 0.001)
+        assert(CodexActivity.modelLabel("gpt-5.5", effort: nil) == "5.5")
         assert(task.waiting && task.url?.absoluteString == "codex://threads/\(id)")
         assert(CodexTask(id: "../settings?x=1", title: "", state: "running", detail: nil).url == nil)
         assert(CodexThrust.frameInterval(lowPower: false) == 1.0 / 20)
         assert(CodexThrust.frameInterval(lowPower: true) == 1.0 / 10)
-        assert(CodexThrust.fuelFrameInterval(lowPower: false) == 1.0 / 12)
-        assert(CodexThrust.fuelFrameInterval(lowPower: true) == 1.0 / 6)
-        assert(CodexThrust.levels.count == 6)
-        for level in 1..<6 {
+        for value in [-1, 0, 100, 101, Double.nan] {
+            let sample = CodexFuel(remainingPercent: value, windowMinutes: 10080, resetsAt: 1000, updatedAt: 100)
+            assert(sample.valid(at: Date(timeIntervalSince1970: 110)) == (value == 0 || value == 100))
+        }
+        assert(CodexThrust.levels.count == 7 && CodexThrust.levels.count == CodexThrust.labels.count)
+        for level in 1..<CodexThrust.levels.count {
             assert(CodexThrust.length(level) > CodexThrust.length(level - 1))
             assert(CodexThrust.speed(level) > CodexThrust.speed(level - 1))
         }
@@ -150,34 +136,27 @@ import AppKit
             }
         }
         let running = CodexTask(id: "running", title: "", state: "running", detail: nil, reasoningEffort: "ultra", model: "gpt-6-astra")
-        assert(CodexActivity.headerTask(in: [running, task])?.id == task.id)
-        assert(CodexActivity.headerTask(in: [running])?.model == "gpt-6-astra")
-        assert(CodexActivity.headerTask(in: []) == nil)
+        let persistent = CodexTask(id: "persistent", title: "", state: "running", detail: nil, reasoningEffort: "persistent")
+        assert(CodexActivity.effort(for: [running, task]) == 5)
+        assert(CodexActivity.effort(for: [running, persistent]) == 6)
+        assert(CodexActivity.effort(for: [persistent, running]) == 6)
+        assert(CodexActivity.effort(for: []) == -1)
+        var ended = CodexTaskStability()
+        _ = ended.update([running, persistent], at: base)
+        assert(ended.update([], at: base.addingTimeInterval(0.1), ended: [persistent.identity]) == [running])
+        assert(ended.update([], at: base.addingTimeInterval(0.2), ended: [running.identity]).isEmpty)
         let now = Date(timeIntervalSince1970: 100)
         assert(CodexSnapshot(connected: true, tasks: [task], updatedAt: 98).fresh(at: now))
         assert(!CodexSnapshot(connected: true, tasks: [], updatedAt: 50).fresh(at: now))
         assert(!CodexSnapshot(connected: true, tasks: [], updatedAt: 120).fresh(at: now))
         assert(!CodexSnapshot(connected: true, tasks: [], updatedAt: .nan).fresh(at: now))
-        assert(CodexDropMotion.reminder(at: 0).offset == 0)
-        assert(CodexDropMotion.reminder(at: 0).brightness == 1)
-        for t in stride(from: 0.0, through: 36, by: 0.03) {
-            let sample = CodexDropMotion.reminder(at: t)
-            assert(sample.offset >= -3.001 && sample.offset <= 0.001)
-            assert(sample.brightness >= 0.439 && sample.brightness <= 1.001)
-        }
-        assert(abs(CodexDropMotion.reminder(at: 3.6).offset) < 0.001)
-        assert(abs(CodexDropMotion.reminder(at: 2.8).brightness - 1) < 0.001)
-        let liquidRect = CGRect(x: 0, y: 0, width: 280, height: 32)
-        let liquid = NotchShape(liquid: 8).path(in: liquidRect)
-        assert(liquid.contains(CGPoint(x: 140, y: 38)))
-        assert(!NotchShape().path(in: liquidRect).contains(CGPoint(x: 140, y: 38)))
-        assert(liquid.contains(CGPoint(x: 140, y: 30)))
         let rect = CGRect(x: 100, y: 30, width: 260, height: 32)
         for i in 0...20 {
             let shape = NotchShape(rocket: CGFloat(i) / 20)
             let path = shape.path(in: rect)
             assert(path.contains(CGPoint(x: rect.midX, y: rect.midY)))
             assert(path.boundingRect.minX.isFinite)
+            assert(path.boundingRect.maxY <= rect.maxY + 0.001)
             assert(path.boundingRect.width < 310)
         }
         let rocket = NotchShape(rocket: 1).path(in: rect)
@@ -209,37 +188,85 @@ import AppKit
                 for y in stride(from: 32.0, through: 59.0, by: 3) { assert(path.contains(CGPoint(x: x, y: y))) }
             }
         }
-        let mergeFrames = HStack(spacing: 30) {
-            ForEach([0.0, 0.25, 0.45, 0.6, 0.85], id: \.self) { time in
-                VStack(spacing: 0) {
-                    NotchShape().fill(.black).frame(width: 100, height: 25)
-                    CodexLiquidDrop(progress: 1, mergeElapsed: time, volumeScale: CodexMergeMotion.scale(for: 1 + CodexMergeMotion.absorbed(at: time)))
-                    Text(String(format: "%.2f s", time)).font(.caption)
+        let housing = CGSize(width: 179, height: 32)
+        let shape = NotchShape(rocket: 1)
+        func body(_ level: Int, height: CGFloat) -> some View {
+            shape.fill(.black)
+                .overlay { CodexRocketSurface(shape: shape, effort: level, housing: housing, compactHeight: height) }
+                .overlay { CodexFlame(active: true, effort: level, compactHeight: height) }
+                .frame(width: 261, height: height)
+        }
+        // Match the native display's 179 × 32 pt camera mask, including custom island heights.
+        for height: CGFloat in [15, 26, 32, 33, 38, 45] {
+            for level in [5, 6] {
+                let sample = ImageRenderer(content: body(level, height: height)
+                    .frame(height: 52, alignment: .top))
+                sample.scale = 2
+                let bitmap = NSBitmapImageRep(cgImage: sample.cgImage!)
+                let throat = NotchShape.rocketCoordinate(261 + height * 0.182, width: 261, height: height)
+                for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
+                    for x in stride(from: 0, to: Int(throat * 2), by: 3) {
+                        let c = bitmap.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                        if c.alphaComponent > 0.5 {
+                            // Near black, a single quantization step can look fully saturated.
+                            let spread = max(c.redComponent, c.greenComponent, c.blueComponent)
+                                - min(c.redComponent, c.greenComponent, c.blueComponent)
+                            assert(spread < 0.012, "Only the flame may carry colour")
+                        }
+                    }
                 }
-            }
-        }.padding(24).background(Color.gray)
-        let mergeRenderer = ImageRenderer(content: mergeFrames)
-        mergeRenderer.scale = 2
-        guard let mergeImage = mergeRenderer.cgImage else { fatalError("merge render failed") }
-        try NSBitmapImageRep(cgImage: mergeImage).representation(using: .png, properties: [:])!
-            .write(to: URL(fileURLWithPath: "/tmp/codex-merge-preview.png"))
-        let view = VStack(spacing: 48) {
-            specimen(progress: 0, label: "普通刘海 · 音乐水波")
-            specimen(progress: 0.5, label: "轮廓过渡 · 50%")
-            specimen(progress: 1, label: "高 · 速度参照线", effort: 2)
-            specimen(progress: 1, label: "Ultra · 更快参照线与更大尾焰", effort: 5)
-            HStack(spacing: 54) {
-                ForEach([0.25, 0.55, 1.0], id: \.self) { t in
-                    VStack(spacing: 0) {
-                        NotchShape().fill(.black).frame(width: 140, height: 28)
-                        CodexLiquidDrop(progress: t)
+                if height == housing.height {
+                    for x in 38...505 {
+                        for y in [0, 63] {
+                            let edge = bitmap.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                            assert(edge.alphaComponent > 0.95 && edge.brightnessComponent < 0.5,
+                                   "Both sides must meet the black body without a step")
+                        }
+                        assert(bitmap.colorAt(x: x, y: 64)!.alphaComponent < 0.02, "No extra rail below the camera")
+                    }
+                }
+                for x in stride(from: 83, through: 439, by: 4) {
+                    for y in [0, 4, 30, 60, 63] {
+                        let c = bitmap.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+                        assert(c.alphaComponent > 0.98 && c.brightnessComponent < 0.02,
+                               "The camera mask must stay black even if the island is shorter")
                     }
                 }
             }
-            Text("水滴拉伸 → 分离 → 等待点击（生产视图静态采样，非实际运行截图）")
-                .font(.system(size: 12)).foregroundStyle(.secondary)
         }
-        .padding(44).frame(width: 800).background(Color(red: 0.36, green: 0.44, blue: 0.51))
+        assert(CodexThrust.engineScale(height: 32, compactHeight: 0) == 0)
+        assert(CodexThrust.engineScale(height: 32, compactHeight: 32) == 1)
+        assert(CodexThrust.engineScale(height: 48, compactHeight: 32) == 0.5)
+        assert(CodexThrust.engineScale(height: 64, compactHeight: 32) == 0)
+        var lengths: [Int] = []
+        for level in [5, 6] {
+            for height: CGFloat in [32, 48, 64, 108, 190] {
+                let image = ImageRenderer(content: CodexFlame(active: true, effort: level, compactHeight: 32)
+                    .frame(width: 261, height: height).padding(.trailing, 150))
+                let plume = NSBitmapImageRep(cgImage: image.cgImage!)
+                let length = (261..<411).filter { plume.colorAt(x: $0, y: Int(height / 2))!.alphaComponent > 0.1 }.count
+                assert((length > 0) == (height < 64), "The flame must retract before the player expands")
+                if height == 32 {
+                    let c = plume.colorAt(x: 278, y: 12)!.usingColorSpace(.sRGB)!
+                    assert(c.blueComponent > max(c.redComponent, c.greenComponent))
+                    assert(level == 5 ? c.greenComponent > c.redComponent : c.redComponent > c.greenComponent)
+                    lengths.append(length)
+                }
+            }
+        }
+        assert(lengths[0] > 48 && lengths[0] < lengths[1] && lengths[1] < 80)
+        let view = VStack(alignment: .leading, spacing: 21) {
+            ForEach(CodexThrust.levels.indices, id: \.self) { level in
+                HStack(spacing: 20) {
+                    Text(CodexThrust.labels[level])
+                        .font(.system(size: 14, weight: .medium)).foregroundStyle(.white)
+                        .frame(width: 68, alignment: .trailing)
+                    body(level, height: 32)
+                }
+            }
+        }
+        .padding(24).padding(.trailing, 145)
+        .background(Color(red: 0.16, green: 0.19, blue: 0.24))
         let fuels = HStack(spacing: 24) {
             ForEach([85.0, 13.0, 5.0], id: \.self) { value in
                 VStack {
@@ -260,21 +287,5 @@ import AppKit
         let bitmap = NSBitmapImageRep(cgImage: image)
         try bitmap.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "/tmp/codex-notch-preview.png"))
         print("Codex state freshness, navigation, hardware mask and contour checks passed; preview rendered")
-    }
-    static func specimen(progress: CGFloat, label: String, effort: Int = -1) -> some View {
-        VStack(spacing: 24) {
-            ZStack {
-                NotchShape(rocket: progress).fill(.black)
-                    .overlay { CodexRocketSurface(shape: NotchShape(rocket: progress)) }
-                MusicEdgeFrame(shape: NotchShape(rocket: progress), style: "waterColor", strength: 1,
-                               energy: 0.6, phase: 2.1, color: .white, reduced: false, sky: false)
-                    .padding(-MusicEdgeFrame.drawingPadding(rocket: progress))
-                if progress == 1 {
-                    CodexSpeedLines(shape: NotchShape(rocket: progress), effort: effort, active: true)
-                    CodexFlame(active: true, effort: effort)
-                }
-            }.frame(width: 280, height: 32)
-            Text(label).font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
-        }
     }
 }

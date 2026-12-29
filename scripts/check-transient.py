@@ -8,13 +8,13 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 source = (root / "boringNotch/BoringViewCoordinator.swift").read_text()
 types = source[source.index("enum SneakContentType"):source.index("@MainActor")]
-methods = source[source.index("    func toggleSneakPeek("):source.index("    func showEmpty()")]
+methods = source[source.index("    func toggleSneakPeek("):source.rindex("}")]
 check = '''import AppKit
 import Combine
 import SwiftUI
 enum Defaults {
-    enum Key { case hudReplacement, showPowerStatusNotifications, smartEnergySaving }
-    static subscript(_ key: Key) -> Bool { key != .smartEnergySaving }
+    enum Key { case hudReplacement, showPowerStatusNotifications, smartEnergySaving, immersiveFocusEnabled }
+    static subscript(_ key: Key) -> Bool { key != .smartEnergySaving && key != .immersiveFocusEnabled }
     static func publisher(_ key: Key) -> AnyPublisher<Bool, Never> { Just(false).eraseToAnyPublisher() }
 }
 ''' + types + '''
@@ -50,6 +50,10 @@ typealias BoringViewCoordinator = Coordinator
         try await Task.sleep(for: .milliseconds(20))
         assert(hudEvents == 1, "One HUD event must publish one complete state, got \\(hudEvents)")
         coordinator.toggleSneakPeek(status: true, type: .brightness, duration: 0.16, value: 0.7)
+        coordinator.toggleSneakPeek(status: true, type: .music)
+        coordinator.toggleExpandingView(status: true, type: .music)
+        coordinator.hideMusicPreview()
+        assert(hudEvents == 2 && !coordinator.expandingView.show, "A song change must not replace a live system HUD")
         try await Task.sleep(for: .milliseconds(90))
         assert(coordinator.sneakPeek.show && coordinator.sneakPeek.type == .brightness,
                "A stale timer must not hide a newer event")
@@ -59,7 +63,16 @@ typealias BoringViewCoordinator = Coordinator
         coordinator.toggleExpandingView(status: true, type: .battery)
         try await Task.sleep(for: .milliseconds(20))
         assert(batteryEvents == 1, "Battery presentation must publish one complete state")
+        coordinator.toggleExpandingView(status: true, type: .music)
+        coordinator.toggleExpandingView(status: false, type: .music)
+        coordinator.hideMusicPreview()
+        assert(coordinator.expandingView.show && coordinator.expandingView.type == .battery)
         coordinator.toggleExpandingView(status: false, type: .battery)
+        coordinator.toggleExpandingView(status: true, type: .music)
+        coordinator.toggleSneakPeek(status: true, type: .music)
+        assert(!coordinator.expandingView.show && coordinator.sneakPeek.show)
+        coordinator.hideMusicPreview()
+        assert(!coordinator.sneakPeek.show)
         withExtendedLifetime((hud, battery)) {}
         let model = BatteryStatusViewModel.shared
         var info = BatteryInfo(isPluggedIn: false, isCharging: false, currentCapacity: 80,

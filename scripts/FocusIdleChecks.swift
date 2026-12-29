@@ -14,6 +14,7 @@ import SwiftUI
         assert(ImmersiveFocus.elapsedLabel(since: start, now: start.addingTimeInterval(-60)).value == "0")
         assert(ImmersiveFocus.elapsedLabel(since: start, now: Date(timeIntervalSince1970: .nan)).value == "0")
         var saved = ImmersiveFocus.sessionStart(enabled: true, stored: nil, now: start)
+        assert(ImmersiveFocus.sessionStart(enabled: true, stored: start.addingTimeInterval(60), now: start) == start)
         assert(saved == start)
         saved = ImmersiveFocus.sessionStart(enabled: true, stored: saved, now: start.addingTimeInterval(900))
         assert(saved == start, "Restart/duplicate enable reset the shared start time")

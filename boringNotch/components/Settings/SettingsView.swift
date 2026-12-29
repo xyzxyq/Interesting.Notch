@@ -15,7 +15,7 @@ import SwiftUI
 import SwiftUIIntrospect
 
 struct SettingsView: View {
-    @State private var selectedTab = "General"
+    @ObservedObject private var navigation = SettingsWindowController.shared
     @State private var accentColorUpdateTrigger = UUID()
 
     let updaterController: SPUStandardUpdaterController?
@@ -26,7 +26,7 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(selection: $selectedTab) {
+            List(selection: $navigation.selectedTab) {
                 NavigationLink(value: "General") {
                     Label("General", systemImage: "gear")
                 }
@@ -35,6 +35,9 @@ struct SettingsView: View {
                 }
                 NavigationLink(value: "Media") {
                     Label("Media", systemImage: "play.laptopcomputer")
+                }
+                NavigationLink(value: "Focus") {
+                    Label("Focus statistics", systemImage: "chart.bar")
                 }
                 NavigationLink(value: "Calendar") {
                     Label("Calendar", systemImage: "calendar")
@@ -70,13 +73,15 @@ struct SettingsView: View {
             .navigationSplitViewColumnWidth(200)
         } detail: {
             Group {
-                switch selectedTab {
+                switch navigation.selectedTab {
                 case "General":
                     GeneralSettings()
                 case "Appearance":
                     Appearance()
                 case "Media":
                     Media()
+                case "Focus":
+                    FocusStatisticsView()
                 case "Calendar":
                     CalendarSettings()
                 case "HUD":
@@ -109,13 +114,6 @@ struct SettingsView: View {
         }
         .navigationSplitViewStyle(.balanced)
         .toolbar(removing: .sidebarToggle)
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text("")
-                    .frame(width: 0, height: 0)
-                    .accessibilityHidden(true)
-            }
-        }
         .formStyle(.grouped)
         .frame(width: 700)
         .background(Color(NSColor.windowBackgroundColor))
@@ -196,15 +194,15 @@ struct GeneralSettings: View {
 
             Section {
                 Defaults.Toggle(key: .smartEnergySaving) {
-                    Text("智能节能")
+                    Text("Smart energy saving")
                 }
                 if smartEnergySaving {
-                    LabeledContent("当前状态", value: motion.energySavingActive
-                                   ? "节能中 · 仅保留基础功能"
-                                   : "正常运行 · 符合条件时自动节能")
+                    LabeledContent("Current status", value: motion.energySavingActive
+                                   ? String(localized: "Saving energy")
+                                   : String(localized: "Normal operation"))
                 }
             } footer: {
-                Text("电池供电、系统低电量模式或设备过热时，暂停新增动效并隐藏 Codex 提醒，保留原有基础功能；条件解除后自动恢复，不改变原有设置或处理待办事项。")
+                Text("On battery, in Low Power Mode or when the Mac gets hot, effects and Codex reminders pause. They resume automatically. Pending requests stay open.")
             }
 
             Section {
@@ -221,14 +219,6 @@ struct GeneralSettings: View {
                         .tag(WindowHeightMode.custom)
                 }
                 .onChange(of: notchHeightMode) {
-                    switch notchHeightMode {
-                    case .matchRealNotchSize:
-                        notchHeight = 38
-                    case .matchMenuBar:
-                        notchHeight = 44
-                    case .custom:
-                        notchHeight = 38
-                    }
                     NotificationCenter.default.post(
                         name: Notification.Name.notchHeightChanged, object: nil)
                 }
@@ -250,14 +240,6 @@ struct GeneralSettings: View {
                         .tag(WindowHeightMode.custom)
                 }
                 .onChange(of: nonNotchHeightMode) {
-                    switch nonNotchHeightMode {
-                    case .matchMenuBar:
-                        nonNotchHeight = 24
-                    case .matchRealNotchSize:
-                        nonNotchHeight = 32
-                    case .custom:
-                        nonNotchHeight = 32
-                    }
                     NotificationCenter.default.post(
                         name: Notification.Name.notchHeightChanged, object: nil)
                 }
@@ -277,12 +259,10 @@ struct GeneralSettings: View {
             NotchBehaviour()
 
             gestureControls()
-        }
-        .toolbar {
-            Button("Quit app") {
-                NSApp.terminate(self)
+
+            Section {
+                Button("Quit app") { NSApp.terminate(self) }
             }
-            .controlSize(.extraLarge)
         }
         .accentColor(.effectiveAccent)
         .navigationTitle("General")
@@ -385,11 +365,6 @@ struct Charge: View {
                 }
             } header: {
                 Text("Battery Information")
-            }
-        }
-        .onAppear {
-            Task { @MainActor in
-                await XPCHelperClient.shared.isAccessibilityAuthorized()
             }
         }
         .accentColor(.effectiveAccent)
@@ -601,6 +576,9 @@ struct HUD: View {
         .task {
             accessibilityAuthorized = await XPCHelperClient.shared.isAccessibilityAuthorized()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { accessibilityAuthorized = await XPCHelperClient.shared.isAccessibilityAuthorized() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .accessibilityAuthorizationChanged)) { notification in
             if let granted = notification.userInfo?["granted"] as? Bool {
                 accessibilityAuthorized = granted
@@ -681,7 +659,7 @@ struct Media: View {
                         Label {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text("Codex reminders")
-                                Text("Task reminders and animation style")
+                                Text("Task status and fish reminders")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                             .padding(.vertical, 4)
@@ -700,10 +678,16 @@ struct Media: View {
 private struct MediaPlaybackSettings: View {
     @Default(.mediaController) private var mediaController
 
+    @State private var unavailable = MusicManager.shared.isNowPlayingDeprecated
+    private var source: Binding<MediaControllerType> {
+        Binding(get: { unavailable && mediaController == .nowPlaying ? .appleMusic : mediaController },
+                set: { mediaController = $0 })
+    }
+
     var body: some View {
         Form {
             Section {
-                Picker("Music Source", selection: $mediaController) {
+                Picker("Music Source", selection: source) {
                     ForEach(availableMediaControllers) { controller in
                         Text(controller == .nowPlaying ? Brand.localized("Follow the currently playing app") : controller.rawValue).tag(controller)
                     }
@@ -717,7 +701,11 @@ private struct MediaPlaybackSettings: View {
             } header: {
                 Text("Media Source")
             } footer: {
-                if MusicManager.shared.isNowPlayingDeprecated {
+                if unavailable {
+                    if mediaController == .nowPlaying {
+                        Text("System playback is unavailable. Using Apple Music for now.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     HStack {
                         Text("YouTube Music requires this third-party app to be installed: ")
                             .foregroundStyle(.secondary)
@@ -749,11 +737,12 @@ private struct MediaPlaybackSettings: View {
             }
         }
         .navigationTitle("Playback and controls")
+        .onReceive(MusicManager.shared.$isNowPlayingDeprecated.removeDuplicates()) { unavailable = $0 }
     }
 
     // Only show controller options that are available on this macOS version
     private var availableMediaControllers: [MediaControllerType] {
-        if MusicManager.shared.isNowPlayingDeprecated {
+        if unavailable {
             return MediaControllerType.allCases.filter { $0 != .nowPlaying }
         } else {
             return MediaControllerType.allCases
@@ -848,16 +837,15 @@ private struct MediaFocusSettings: View {
     var body: some View {
         Form {
             Section {
-                Defaults.Toggle("沉浸专注模式", key: .immersiveFocusEnabled)
-                KeyboardShortcuts.Recorder("切换沉浸专注", name: .toggleImmersiveFocus)
-                Text("歌词从持续的 V 字投影中浮现，句末化为细小的彩色粒子；间奏时，三个光点在投影下轻盈游动。")
+                Defaults.Toggle("Immersive focus", key: .immersiveFocusEnabled)
+                Button("Focus statistics") { SettingsWindowController.shared.showFocusStatistics() }
+                KeyboardShortcuts.Recorder("Toggle immersive focus", name: .toggleImmersiveFocus)
+                Text("Starting focus hides other activities and Codex reminders. Ending focus saves the session on this Mac. Time continues through sleep and restarts.")
                     .font(.caption).foregroundStyle(.secondary)
-                Text("开启后显示二维呼吸聚焦图标和专注时长。默认快捷键 ⌃⌥⌘F，再按一次关闭并重置计时；可在上方修改。其他媒体、火箭和 Codex 提醒动画隐藏。歌词投影仅在接通外部电源时显示，展开灵动岛时暂时收起。")
-                    .font(.caption).foregroundStyle(.secondary)
-                Text("开启系统“减少动态效果”后，聚焦图标、投影与间奏光点静态显示。")
+                Text("Lyric projection appears on external power with the notch closed. Reduce Motion keeps it still.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: {
-                Text("沉浸专注")
+                Text("Immersive focus")
             }
         }
         .navigationTitle("Immersive focus")
@@ -1053,7 +1041,6 @@ func lighterColor(from nsColor: NSColor, amount: CGFloat = 0.14) -> Color {
 struct About: View {
     @State private var showBuildNumber: Bool = false
     let updaterController: SPUStandardUpdaterController
-    @Environment(\.openWindow) var openWindow
     var body: some View {
         VStack {
             Form {
@@ -1071,7 +1058,7 @@ struct About: View {
                             Text("(\(Bundle.main.buildVersionNumber ?? ""))")
                                 .foregroundStyle(.secondary)
                         }
-                        Text(Bundle.main.releaseVersionNumber ?? "unkown")
+                        Text(Bundle.main.releaseVersionNumber ?? "—")
                             .foregroundStyle(.secondary)
                     }
                     .onTapGesture {
@@ -1094,6 +1081,7 @@ struct About: View {
                     } label: {
                         VStack(spacing: 5) {
                             Image("Github")
+                                .renderingMode(.template)
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
                                 .frame(width: 18)
@@ -1116,13 +1104,6 @@ struct About: View {
             }
             .frame(maxWidth: .infinity, alignment: .center)
         }
-        .toolbar {
-            //            Button("Welcome window") {
-            //                openWindow(id: "onboarding")
-            //            }
-            //            .controlSize(.extraLarge)
-            CheckForUpdatesView(updater: updaterController.updater)
-        }
         .navigationTitle("About")
     }
 }
@@ -1134,12 +1115,8 @@ struct Shelf: View {
     @Default(.expandedDragDetection) var expandedDragDetection: Bool
     @StateObject private var quickShareService = QuickShareService.shared
 
-    private var selectedProvider: QuickShareProvider? {
-        quickShareService.availableProviders.first(where: { $0.id == quickShareProvider })
-    }
-    
-    init() {
-        Task { await QuickShareService.shared.discoverAvailableProviders() }
+    private var selectedProvider: QuickShareProvider {
+        quickShareService.provider(for: quickShareProvider)
     }
     
     var body: some View {
@@ -1174,11 +1151,11 @@ struct Shelf: View {
             }
             
             Section {
-                Picker("Quick Share Service", selection: $quickShareProvider) {
+                Picker("Quick Share Service", selection: Binding(get: { selectedProvider.id }, set: { quickShareProvider = $0 })) {
                     ForEach(quickShareService.availableProviders, id: \.id) { provider in
                         HStack {
                             Group {
-                                if let imgData = provider.imageData, let nsImg = NSImage(data: imgData) {
+                                if let nsImg = quickShareService.image(for: provider) {
                                     Image(nsImage: nsImg)
                                         .resizable()
                                         .aspectRatio(contentMode: .fit)
@@ -1188,43 +1165,14 @@ struct Shelf: View {
                             }
                             .frame(width: 16, height: 16)
                             .foregroundColor(.accentColor)
-                            Text(provider.id)
+                            Text(provider.displayName)
                         }
                         .tag(provider.id)
                     }
                 }
                 .pickerStyle(.menu)
-                
-                if let selectedProvider = selectedProvider {
-                    HStack {
-                        Group {
-                            if let imgData = selectedProvider.imageData, let nsImg = NSImage(data: imgData) {
-                                Image(nsImage: nsImg)
-                                    .resizable()
-                                    .aspectRatio(contentMode: .fit)
-                            } else {
-                                Image(systemName: "square.and.arrow.up")
-                            }
-                        }
-                        .frame(width: 16, height: 16)
-                        .foregroundColor(.accentColor)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Currently selected: \(selectedProvider.id)")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                            Text("Files dropped on the shelf will be shared via this service")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                }
-                // Providers are always enabled; user can pick default service above.
-                
             } header: {
-                HStack {
-                    Text("Quick Share")
-                }
+                Text("Quick Share")
             } footer: {
                 Text("Choose which service to use when sharing files from the shelf. Click the shelf button to select files, or drag files onto it to share immediately.")
                     .font(.caption)
@@ -1233,6 +1181,7 @@ struct Shelf: View {
         }
         .accentColor(.effectiveAccent)
         .navigationTitle("Shelf")
+        .task { await quickShareService.discoverAvailableProviders() }
     }
 }
 
@@ -2030,13 +1979,13 @@ struct Shortcuts: View {
                 NavigationLink {
                     CodexShortcutCustomization()
                 } label: {
-                    Label("快捷键自定义", systemImage: "keyboard.badge.ellipsis")
+                    Label("Customize shortcuts", systemImage: "keyboard.badge.ellipsis")
                 }
             } footer: {
-                Text("自定义提醒与交互卡片的打开、回答、收起和忽略快捷键。")
+                Text("Open the card, choose an answer or hide a reminder.")
             }
             Section {
-                KeyboardShortcuts.Recorder("切换沉浸专注", name: .toggleImmersiveFocus)
+                KeyboardShortcuts.Recorder("Toggle immersive focus", name: .toggleImmersiveFocus)
                 KeyboardShortcuts.Recorder("Toggle Sneak Peek:", name: .toggleSneakPeek)
             } header: {
                 Text("Media")
@@ -2082,7 +2031,7 @@ private struct CodexShortcutCustomization: View {
         if let shortcut, let conflict = CodexShortcutAction.allCases.first(where: {
             shortcuts.binding(for: $0)?.matches(binding(shortcut)) == true
         }) {
-            shortcuts.error = "打开卡片的组合键已用于“\(conflict.title)”，请先更改该快捷键。"
+            shortcuts.error = String(localized: "Change the shortcut for \(conflict.title) first.")
             KeyboardShortcuts.setShortcut(previousOpen, for: .openCodexRequests)
         } else { previousOpen = shortcut; shortcuts.error = nil }
     }
@@ -2090,11 +2039,11 @@ private struct CodexShortcutCustomization: View {
         HStack {
             Text(action.title)
             Spacer()
-            CodexLocalShortcutRecorder(label: shortcuts.label(for: action), accessibilityName: "设置" + action.title) { proposed in
+            CodexLocalShortcutRecorder(label: shortcuts.label(for: action), accessibilityName: String(localized: "Set shortcut for \(action.title)")) { proposed in
                 if globalNames.contains(where: { name in
                     KeyboardShortcuts.getShortcut(for: name).map { binding($0).matches(proposed) } == true
                 }) {
-                    shortcuts.error = "此组合键已用于应用的全局快捷键，请选择其他按键。"
+                    shortcuts.error = String(localized: "This shortcut is in use globally. Choose a different one.")
                     return false
                 }
                 return shortcuts.set(proposed, for: action)
@@ -2102,34 +2051,34 @@ private struct CodexShortcutCustomization: View {
             .frame(width: 112, height: 26)
             Button { shortcuts.set(nil, for: action) } label: {
                 Image(systemName: "xmark.circle").foregroundStyle(.secondary)
-            }.buttonStyle(.plain).help("清除此快捷键").accessibilityLabel("清除" + action.title + "快捷键")
+            }.buttonStyle(.plain).help("Clear shortcut").accessibilityLabel("Clear shortcut for \(action.title)")
                 .disabled(shortcuts.binding(for: action) == nil)
         }
     }
     var body: some View {
         Form {
             Section {
-                KeyboardShortcuts.Recorder("打开交互卡片", name: .openCodexRequests, onChange: updateOpen)
-            } header: { Text("全局快捷键") } footer: {
-                Text("水滴或拉绳出现时可从任意应用打开卡片。默认 ⌥⌘↩；没有待处理提醒时不执行操作。")
+                KeyboardShortcuts.Recorder("Open request card", name: .openCodexRequests, onChange: updateOpen)
+            } header: { Text("Global shortcut") } footer: {
+                Text("When a reminder is visible, this shortcut opens it from any app.")
             }
             Section {
                 ForEach([CodexShortcutAction.confirm, .close, .ignoreCurrent, .ignoreAll], id: \.self) { localRow($0) }
-            } header: { Text("卡片操作") } footer: {
-                Text("仅在卡片获得焦点时生效。纯文本问题：先按确认键进入输入，再按一次提交。空输入框再次按确认键会退出输入；Shift+Enter 保留用于换行，不能分配给其他操作。输入法选词时不会提交。收起保留提醒；忽略仅隐藏提醒，不会替你回答或批准请求。")
+            } header: { Text("Card controls") } footer: {
+                Text("Confirm starts typing or sends your answer. With an empty field it stops editing. Shift-Return adds a line. Closing keeps the reminder. Hiding it never answers or approves a request.")
             }
             Section {
                 ForEach([CodexShortcutAction.nextRequest, .previousRequest, .nextOption, .previousOption], id: \.self) { localRow($0) }
-            } header: { Text("浏览提醒和选项") } footer: {
-                Text("多条提醒按当前高亮项操作；选项超过 10 个时也可以用上一个 / 下一个选项键选择。输入文字时保留普通按键的编辑功能。")
+            } header: { Text("Browse requests and options") } footer: {
+                Text("Switch requests without losing drafts. Use the option keys to reach choices beyond the first ten. While typing, navigation keys move the cursor.")
             }
             Section {
                 ForEach(CodexShortcutAction.allCases.filter { $0.optionIndex != nil }, id: \.self) { localRow($0) }
-            } header: { Text("直接选择选项") } footer: {
-                Text("默认 1–9 对应前九项，0 对应第十项；选择后按确认键回复。点击按键框后录制，移开焦点或再次点击取消；重复快捷键会提示冲突。提交、关闭和忽略等操作不接受单个字母或数字，以免打字时误触。")
+            } header: { Text("Option shortcuts") } footer: {
+                Text("Press 1–9 or 0 to select, then confirm to send. Click a shortcut to record a new one. Click again or move focus to cancel.")
             }
             Section {
-                Button("恢复此页默认快捷键") {
+                Button("Restore default shortcuts") {
                     recordingChanged(false)
                     shortcuts.reset()
                     KeyboardShortcuts.reset(.openCodexRequests)
@@ -2143,10 +2092,10 @@ private struct CodexShortcutCustomization: View {
                     .font(.callout).foregroundStyle(.orange)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                     .background(.regularMaterial)
-                    .accessibilityLabel("快捷键冲突：" + error)
+                    .accessibilityLabel("Shortcut conflict. \(error)")
             }
         }
-        .navigationTitle("快捷键自定义")
+        .navigationTitle("Customize shortcuts")
         .onDisappear { recordingChanged(false) }
     }
 }

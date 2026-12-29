@@ -134,12 +134,12 @@ final class VolumeManager: NSObject, ObservableObject {
         if !volumes.isEmpty {
             let avg = max(0, min(1, volumes.reduce(0, +) / Float32(volumes.count)))
             DispatchQueue.main.async {
-                if self.rawVolume != avg {  
+                if self.rawVolume != avg {
                     if self.didInitialFetch {
                         self.lastChangeAt = Date()
                     }
+                    self.rawVolume = avg
                 }
-                self.rawVolume = avg
                 self.didInitialFetch = true
 
             }
@@ -161,8 +161,10 @@ final class VolumeManager: NSObject, ObservableObject {
                 {
                     let newMuted = muted != 0
                     DispatchQueue.main.async {
-                        if self.isMuted != newMuted { self.lastChangeAt = Date() }
-                        self.isMuted = newMuted
+                        if self.isMuted != newMuted {
+                            self.lastChangeAt = Date()
+                            self.isMuted = newMuted
+                        }
                     }
                 }
             }
@@ -365,8 +367,8 @@ final class VolumeManager: NSObject, ObservableObject {
     private func publish(volume: Float32, muted: Bool, touchDate: Bool) {
         DispatchQueue.main.async {
             if touchDate { self.lastChangeAt = Date() }
-            self.rawVolume = volume
-            self.isMuted = muted
+            if self.rawVolume != volume { self.rawVolume = volume }
+            if self.isMuted != muted { self.isMuted = muted }
         }
     }
 }

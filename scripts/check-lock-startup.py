@@ -21,8 +21,9 @@ def body(signature):
 launch = body('func applicationDidFinishLaunching(')
 seed = next(line for line in launch.splitlines() if 'isScreenLocked = (CGSessionCopyCurrentDictionary()' in line)
 assert launch.index('screenUnlockedObserver =') < launch.index(seed)
-assert launch.index(seed) < launch.index('createBoringNotchWindow(')
-startup_start = launch.index('        if !Defaults[.showOnAllDisplays] &&')
+assert 'createBoringNotchWindow(' not in launch
+assert launch.index(seed) < launch.index('adjustWindowPosition(changeAlpha: true)', launch.index(seed))
+startup_start = launch.index('        adjustWindowPosition(changeAlpha: true)', launch.index(seed))
 startup_end = launch.index('        setupDragDetectors()', startup_start) + len('        setupDragDetectors()')
 startup = seed + '\n' + launch[startup_start:startup_end]
 adjust = body('func adjustWindowPosition(').split('        if Defaults[.showOnAllDisplays] {', 1)[0]
@@ -43,14 +44,19 @@ func CGSessionCopyCurrentDictionary() -> Any? { injectedSession }
 enum NSScreen { static let main: Int? = 1; static let screens = [1, 2] }
 final class Harness {
     var isScreenLocked = false
-    let vm = 0
+    final class Model {
+        var camera = true
+        func dismissCamera() { camera = false }
+    }
+    let vm = Model()
+    let viewModels = ["one": Model(), "two": Model()]
     var window: Int?
     var multiWindows = 0
     var detectorCount = 0
     var creations = 0
     var skyLight = false
     var windowCount: Int { multiWindows + (window == nil ? 0 : 1) }
-    func createBoringNotchWindow(for screen: Int, with viewModel: Int) -> Int { creations += 1; return creations }
+    func createBoringNotchWindow(for screen: Int, with viewModel: Model) -> Int { creations += 1; return creations }
     func cleanupWindows() { window = nil; multiWindows = 0 }
     func cleanupDragDetectors() { detectorCount = 0 }
     func enableSkyLightOnAllWindows() { skyLight = true }
@@ -91,6 +97,7 @@ UNLOCKED
                 assert(h.windowCount == (visible ? count : 0), "Startup policy bypassed")
                 assert(h.detectorCount == (visible && expanded ? count : 0))
                 h.onScreenLocked(notification)
+                assert(!h.vm.camera && h.viewModels.values.allSatisfy { !$0.camera })
                 let created = h.creations
                 for _ in 0..<3 { h.adjustWindowPosition(); h.setupDragDetectors() }
                 assert(h.windowCount == (allow ? count : 0), "Display changes recreated locked windows")

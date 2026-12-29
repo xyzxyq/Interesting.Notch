@@ -21,29 +21,22 @@ class ShareServiceFinder: NSObject, NSSharingServicePickerDelegate {
         picker.delegate = self
 
         return await withCheckedContinuation { continuation in
-            var didResume = false
-
-            // Capture services callback
-            Task { @MainActor in
-                self.onServicesCaptured = { services in
-                    guard !didResume else { return }
-                    didResume = true
-                    continuation.resume(returning: services)
-                }
+            onServicesCaptured = { services in
+                continuation.resume(returning: services)
             }
-
             picker.show(relativeTo: dummyView.bounds, of: dummyView, preferredEdge: .minY)
-
-
-            // Timeout task
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(timeout))
-                guard !didResume else { return }
-                didResume = true
-                print("Warning: timed out waiting for sharing services")
-                continuation.resume(returning: [])
+                finish([])
             }
         }
+    }
+
+    @MainActor
+    private func finish(_ services: [NSSharingService]) {
+        let callback = onServicesCaptured
+        onServicesCaptured = nil
+        callback?(services)
     }
 
     // MARK: NSSharingServicePickerDelegate
@@ -51,9 +44,7 @@ class ShareServiceFinder: NSObject, NSSharingServicePickerDelegate {
     func sharingServicePicker(_ picker: NSSharingServicePicker,
                               sharingServicesForItems items: [Any],
                               proposedSharingServices proposed: [NSSharingService]) -> [NSSharingService] {
-        Task { @MainActor in
-            self.onServicesCaptured?(proposed)
-        }
+        Task { @MainActor in finish(proposed) }
         return proposed
     }
 }

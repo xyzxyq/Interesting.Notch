@@ -3,6 +3,16 @@ import SwiftUI
 /// The playback clock is shared with compact lyrics; only this small surface redraws.
 struct ImmersiveLyricsView: View, Equatable {
     static let projectionSize = CGSize(width: 640, height: 66)
+    // Compile once during eligible playback, before the first focus transition needs Metal.
+    static let prepareShaders = Task(priority: .utility) {
+        guard #available(macOS 15, *) else { return }
+        let size = Shader.Argument.float2(projectionSize)
+        try? await ShaderLibrary.immersiveProjector(size, .float(36), .float(120), .float(0)).compile(as: .colorEffect)
+        try? await ShaderLibrary.immersiveLyricOutline(.float(0)).compile(as: .layerEffect)
+        try? await ShaderLibrary.immersiveLyricWave(size, .float(1), .float(0), .float(1)).compile(as: .layerEffect)
+        try? await ShaderLibrary.immersiveParticleDissolve(.float(0)).compile(as: .layerEffect)
+    }
+
     let segments: [LyricSegment]
     let position: Double
     let sampleDate: Date

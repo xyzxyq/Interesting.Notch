@@ -45,12 +45,14 @@ struct ShelfDropService {
             return await ShelfItem(kind: .text(string: text), isTemporary: false)
         }
         
-        if let data = await provider.loadData() {
-            if let tempDataURL = await TemporaryFileStorageService.shared.createTempFile(for: .data(data, suggestedName: provider.suggestedName)),
-               let bookmark = createBookmark(for: tempDataURL) {
-                return await ShelfItem(kind: .file(bookmark: bookmark), isTemporary: true)
+        if let data = await provider.loadDroppedData() {
+            let storage = TemporaryFileStorageService.shared
+            guard let copy = await storage.createTempFile(for: data) else { return nil }
+            guard let bookmark = createBookmark(for: copy) else {
+                storage.removeTemporaryFileIfNeeded(at: copy)
+                return nil
             }
-            return nil
+            return await ShelfItem(kind: .file(bookmark: bookmark), isTemporary: true)
         }
         
         if let fileURL = await provider.extractItem() {

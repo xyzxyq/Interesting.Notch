@@ -7,14 +7,13 @@
 
 import Foundation
 import Combine
-import Defaults
 import MacroVisionKit
 
 @MainActor
 final class FullscreenMediaDetector: ObservableObject {
     static let shared = FullscreenMediaDetector()
     
-    @Published var fullscreenStatus: [String: Bool] = [:]
+    @Published private(set) var appsByScreen: [String: Set<String>] = [:]
     
     private var monitorTask: Task<Void, Never>?
     
@@ -36,21 +35,11 @@ final class FullscreenMediaDetector: ObservableObject {
     }
     
     private func updateStatus(with spaces: [MacroVisionKit.FullScreenMonitor.SpaceInfo]) {
-        var newStatus: [String: Bool] = [:]
-        
+        var apps: [String: Set<String>] = [:]
         for space in spaces {
-            if let uuid = space.screenUUID {
-                let shouldDetect: Bool
-                if Defaults[.hideNotchOption] == .nowPlayingOnly, let musicSourceBundle = MusicManager.shared.bundleIdentifier  {
-                    shouldDetect = space.runningApps.contains(musicSourceBundle)
-                } else {
-                    shouldDetect = true
-                }
-                newStatus[uuid] = shouldDetect
-            }
+            guard let uuid = space.screenUUID else { continue }
+            apps[uuid, default: []].formUnion(space.runningApps)
         }
-        
-        self.fullscreenStatus = newStatus
+        if appsByScreen != apps { appsByScreen = apps }
     }
 }
-

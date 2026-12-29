@@ -15,18 +15,18 @@ private struct FishMotionFixtureView: View {
     @ObservedObject var state: FishMotionFixture
     var body: some View {
         CodexPullCordButton(waiting: state.waiting, count: state.waiting ? 1 : 0,
-            isOpen: state.isOpen, style: .fish, waitingSince: state.since, action: { _ in })
+            isOpen: state.isOpen, waitingSince: state.since, action: { _ in })
     }
 }
 
 @main @MainActor struct CodexPullCordChecks {
     static func main() async throws {
         _ = NSApplication.shared
-        assert(CodexReminderStyle.allCases.map(\.rawValue) == ["droplet", "pullCord"])
-        assert(CodexReminderStyle.droplet.title == "水滴")
-        assert(CodexReminderStyle.pullCord.title == "拉绳开关")
-        assert(CodexPullCordStyle.allCases.map(\.rawValue) == ["classic", "donut", "orbit", "crystal", "jellyfish", "ufo", "moon", "capsule", "fish"])
-        assert(Set(CodexPullCordStyle.allCases.map(\.title)).count == 9)
+        for length in [CGFloat(0), 31, 36, 38, 46] {
+            let path = CodexFishLine(length: length).path(in: CGRect(x: 0, y: 0, width: 34, height: CodexFishLine.drawingHeight))
+            assert(path.boundingRect.maxY == length + 3.5 && path.boundingRect.maxY <= CodexFishLine.drawingHeight,
+                   "A fixed drawing slot must preserve the line endpoint through retraction and maximum stretch")
+        }
         assert(CodexFishStage.allCases.map(\.startsAfter) == [0, 120, 600, 1200])
         for elapsed in [-100.0, 0, 119.9] { assert(CodexFishStage.at(elapsed: elapsed) == .lively) }
         for elapsed in [120.0, 599.9] { assert(CodexFishStage.at(elapsed: elapsed) == .drying) }
@@ -63,18 +63,27 @@ private struct FishMotionFixtureView: View {
             view.removeFromSuperview()
         }
 
-        for style in CodexPullCordStyle.allCases {
+        for count in [1, 2, 99, 1000] {
+            let renderer = ImageRenderer(content: CodexPullCordArtwork(stretch: 10, isOpen: true, count: count))
+            renderer.scale = 2
+            let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
+            for y in (46 * 2)..<bitmap.pixelsHigh {
+                for x in 0..<bitmap.pixelsWide {
+                    assert(bitmap.colorAt(x: x, y: y)!.alphaComponent < 0.05, "Open fish overlaps the card")
+                }
+            }
+        }
           for stretch in [CGFloat(0), 2, 8, 10] {
             for count in [1, 9, 99, 1000] {
               for glow in [CGFloat(0), 1] {
                for scale in [CGFloat(1), 2] {
                 let renderer = ImageRenderer(content: CodexPullCordArtwork(stretch: stretch, isOpen: false,
-                    style: style, count: count, glow: glow))
+                     count: count, glow: glow))
                 renderer.scale = scale
                 guard let image = renderer.cgImage else { fatalError("Missing pull-cord render") }
                 let bitmap = NSBitmapImageRep(cgImage: image)
                 assert(bitmap.pixelsWide == Int(64 * scale) && bitmap.pixelsHigh == Int(82 * scale))
-                if CommandLine.arguments.count > 1 && style == .fish && stretch == 0 && glow == 0 && count > 1 && scale == 2 {
+                if CommandLine.arguments.count > 1 && stretch == 0 && glow == 0 && count > 1 && scale == 2 {
                     let url = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("cord-fish-count-\(count)-2x.png")
                     try bitmap.representation(using: .png, properties: [:])!.write(to: url)
                 }
@@ -86,29 +95,25 @@ private struct FishMotionFixtureView: View {
                 }
                 for x in 0..<bitmap.pixelsWide {
                     assert(bitmap.colorAt(x: x, y: bitmap.pixelsHigh - 1)!.alphaComponent < 0.01,
-                           "Handle/shadow clips: \(style), stretch \(stretch), count \(count), glow \(glow), scale \(scale)")
-                }
-                if style == .donut && count == 1 && glow == 0 {
-                    assert(bitmap.colorAt(x: Int(32 * scale), y: Int((51 + stretch) * scale))!.alphaComponent < 0.3,
-                           "The donut must retain a transparent central hole")
+                           "Fish clips at stretch \(stretch), count \(count), glow \(glow), scale \(scale)")
                 }
                }
               }
             }
           }
-          let lampSamples = [CGFloat(0), 1].map { glow -> CGFloat in
+          let tailSamples = [CGFloat(0), 1].map { glow -> CGFloat in
             let renderer = ImageRenderer(content: CodexPullCordArtwork(stretch: 0, isOpen: false,
-                style: style, count: 1, glow: glow))
+                 count: 1, glow: glow))
             renderer.scale = 2
-            return NSBitmapImageRep(cgImage: renderer.cgImage!).colorAt(x: style == .fish ? 46 : 44, y: style == .fish ? 124 : 80)!.alphaComponent
+            // Sample just outside the narrower forked tail at 2x.
+            return NSBitmapImageRep(cgImage: renderer.cgImage!).colorAt(x: 51, y: 124)!.alphaComponent
           }
-          assert(lampSamples[1] > lampSamples[0] + 0.01, "Every style must visibly brighten during its breathing cycle")
-        }
+          assert(tailSamples[1] > tailSamples[0] + 0.01, "The tail must visibly brighten during its breathing cycle")
         let fishStages: [CodexFishStage] = [.lively, .drying, .dead, .skeleton]
         for stage in fishStages {
             let halo = [CGFloat(0), 1].map { glow -> CGFloat in
                 let renderer = ImageRenderer(content: CodexPullCordArtwork(stretch: 0, isOpen: false,
-                    style: .fish, count: 1, glow: glow, fishStage: stage))
+                     count: 1, glow: glow, fishStage: stage))
                 renderer.scale = 2
                 let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
                 return bitmap.colorAt(x: 77, y: 84)!.alphaComponent
@@ -140,7 +145,7 @@ private struct FishMotionFixtureView: View {
         var eyePoses = Set<Data>()
         for (swing, hover) in [(CGFloat(-1), false), (1, false), (0, true)] {
             let renderer = ImageRenderer(content: CodexPullCordArtwork(stretch: 0, isOpen: false,
-                style: .fish, hovered: hover, count: 1, glow: 0.5, tailSwing: swing))
+                 hovered: hover, count: 1, glow: 0.5, tailSwing: swing))
             renderer.scale = 4
             let eye = renderer.cgImage!.cropping(to: CGRect(x: 31 * 4, y: 43 * 4, width: 4 * 4, height: 4 * 4))!
             eyePoses.insert(NSBitmapImageRep(cgImage: eye).representation(using: .png, properties: [:])!)
@@ -151,7 +156,7 @@ private struct FishMotionFixtureView: View {
             for progress in [CGFloat(0), 0.25, 0.5, 0.75, 1] {
                 for stretch in [CGFloat(-5), 0, 10] {
                     for swing in [CGFloat(-1), 1] {
-                        let view = CodexPullCordArtwork(stretch: stretch, isOpen: false, style: .fish,
+                        let view = CodexPullCordArtwork(stretch: stretch, isOpen: false,
                             count: 1000, glow: 1, tailSwing: swing, catching: true, catchProgress: progress)
                         let renderer = ImageRenderer(content: view)
                         renderer.scale = scale
@@ -176,7 +181,7 @@ private struct FishMotionFixtureView: View {
             var previousBottom = Int.max
             for (reel, rise) in reelPoses {
                 let renderer = ImageRenderer(content: CodexPullCordArtwork(stretch: 0, isOpen: false,
-                    style: .fish, count: 1, retraction: reel, rise: rise))
+                     count: 1, retraction: reel, rise: rise))
                 renderer.scale = scale
                 let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
                 var lowestPixel = -1
@@ -197,7 +202,7 @@ private struct FishMotionFixtureView: View {
                 for glow in [CGFloat(0), 1] {
                     for flapping in [false, true] {
                         let renderer = ImageRenderer(content: CodexPullCordArtwork(stretch: stretch, isOpen: false,
-                            style: .fish, count: 1000, glow: glow, fishStage: stage, fishFlapping: flapping))
+                             count: 1000, glow: glow, fishStage: stage, fishFlapping: flapping))
                         renderer.scale = 2
                         let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
                         for y in 0..<bitmap.pixelsHigh {
@@ -212,7 +217,7 @@ private struct FishMotionFixtureView: View {
                             fishImages.insert(bitmap.representation(using: .png, properties: [:])!)
                             if stage == .lively {
                                 let unbadged = ImageRenderer(content: CodexPullCordArtwork(stretch: 0, isOpen: false,
-                                    style: .fish, count: 1, glow: 0, fishStage: .lively, fishFlapping: false))
+                                     count: 1, glow: 0, fishStage: .lively, fishFlapping: false))
                                 unbadged.scale = 2
                                 let reference = NSBitmapImageRep(cgImage: unbadged.cgImage!)
                                 var bodyBounds = CGRect.null
@@ -256,22 +261,10 @@ private struct FishMotionFixtureView: View {
         }
         assert(fishImages.count == 4, "Lively, drying, dead and skeleton fish must render distinct silhouettes/materials")
         if CommandLine.arguments.count > 1 {
-            let sheet = VStack(spacing: 24) {
-                ForEach(0..<3) { row in
-                    HStack(alignment: .top, spacing: 16) {
-                        ForEach(Array(CodexPullCordStyle.allCases.dropFirst(row * 3).prefix(3))) { style in
-                            VStack(spacing: 12) {
-                                CodexPullCordArtwork(stretch: 2, isOpen: false, style: style, count: 1, glow: 1)
-                                Text(style.title).font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
-                            }.frame(width: 104)
-                        }
-                    }
-                }
-            }.padding(24).background(Color(white: 0.10)).environment(\.colorScheme, .dark)
             let fishDetail = HStack(spacing: 20) {
                 ForEach(0..<4) { index in
                     VStack(spacing: 12) {
-                        CodexPullCordArtwork(stretch: 0, isOpen: false, style: .fish, count: 1, glow: 0.6,
+                        CodexPullCordArtwork(stretch: 0, isOpen: false, count: 1, glow: 0.6,
                             fishStage: fishStages[index], fishFlapping: false)
                             .offset(y: -30).frame(width: 64, height: 52, alignment: .top).clipped()
                             .scaleEffect(3).frame(width: 192, height: 156)
@@ -282,7 +275,7 @@ private struct FishMotionFixtureView: View {
             let fishSheet = HStack(spacing: 20) {
                 ForEach(0..<4) { index in
                     VStack(spacing: 12) {
-                        CodexPullCordArtwork(stretch: 0, isOpen: false, style: .fish, count: 1, glow: 0.6,
+                        CodexPullCordArtwork(stretch: 0, isOpen: false, count: 1, glow: 0.6,
                             fishStage: fishStages[index], fishFlapping: false)
                         Text(["刚上钩", "渐渐安静", "等待过久", "只剩鱼骨"][index]).font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
                     }.frame(width: 104)
@@ -293,7 +286,7 @@ private struct FishMotionFixtureView: View {
                     HStack(spacing: 16) {
                         ForEach(0..<4) { index in
                             VStack(spacing: 8) {
-                                CodexPullCordArtwork(stretch: 0, isOpen: false, style: .fish, count: 1,
+                                CodexPullCordArtwork(stretch: 0, isOpen: false, count: 1,
                                     glow: CGFloat(phase) / 2, fishStage: fishStages[index], fishFlapping: true)
                                     .offset(x: -20, y: -35).frame(width: 28, height: 24, alignment: .topLeading).clipped()
                                     .scaleEffect(5).frame(width: 140, height: 120)
@@ -305,11 +298,6 @@ private struct FishMotionFixtureView: View {
                 }
             }.padding(24).background(Color(white: 0.10)).environment(\.colorScheme, .dark)
             for scale in [CGFloat(1), 2] {
-                let renderer = ImageRenderer(content: sheet)
-                renderer.scale = scale
-                let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
-                let url = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("cord-styles-\(Int(scale))x.png")
-                try bitmap.representation(using: .png, properties: [:])!.write(to: url)
                 let fishRenderer = ImageRenderer(content: fishSheet)
                 fishRenderer.scale = scale
                 let fishBitmap = NSBitmapImageRep(cgImage: fishRenderer.cgImage!)
@@ -321,7 +309,7 @@ private struct FishMotionFixtureView: View {
                     HStack(spacing: 24) {
                         ForEach(0..<4) { index in
                             VStack(spacing: 8) {
-                                CodexPullCordArtwork(stretch: 0, isOpen: false, style: .fish, count: 1,
+                                CodexPullCordArtwork(stretch: 0, isOpen: false, count: 1,
                                     glow: 0.6, fishStage: fishStages[index])
                                     .scaleEffect(2).frame(width: 128, height: 164)
                                 Text(fishStages[index].title).font(.system(size: 12))
@@ -340,7 +328,7 @@ private struct FishMotionFixtureView: View {
                 ForEach(0..<5) { index in
                     VStack(spacing: 10) {
                         CodexPullCordArtwork(stretch: [7, -4, 1.5, 0, 0][index], isOpen: false,
-                            style: .fish, count: 1, glow: 0.7, tailSwing: [0, 0.9, -1, 0.55, 0][index],
+                             count: 1, glow: 0.7, tailSwing: [0, 0.9, -1, 0.55, 0][index],
                             catching: true, catchProgress: CGFloat(index) / 4)
                             .scaleEffect(2.5).frame(width: 160, height: 205)
                         Text(["入场", "提起", "回弹", "水花消散", "落稳"][index])
@@ -355,7 +343,7 @@ private struct FishMotionFixtureView: View {
             let reelSheet = HStack(spacing: 12) {
                 ForEach(0..<reelPoses.count, id: \.self) { index in
                     VStack(spacing: 10) {
-                        CodexPullCordArtwork(stretch: 0, isOpen: false, style: .fish, count: 1,
+                        CodexPullCordArtwork(stretch: 0, isOpen: false, count: 1,
                             retraction: reelPoses[index].0, rise: reelPoses[index].1)
                             .scaleEffect(2.5).frame(width: 160, height: 205)
                         Text(["开始收线", "吊线缩短", "上提", "收进岛内", "完成"][index])
@@ -382,7 +370,7 @@ private struct FishMotionFixtureView: View {
             for stage in fishStages {
                 for scale in [CGFloat(1), 2] {
                     let renderer = ImageRenderer(content: CodexPullCordArtwork(stretch: 0, isOpen: false,
-                        style: .fish, count: 1, glow: 0, fishStage: stage)
+                         count: 1, glow: 0, fishStage: stage)
                         .background(Color(white: background)))
                     renderer.scale = scale
                     let bitmap = NSBitmapImageRep(cgImage: renderer.cgImage!)
@@ -456,6 +444,6 @@ private struct FishMotionFixtureView: View {
         try await Task.sleep(for: .milliseconds(120))
         assert(try! brightPixels("suspended") == 0, "Suspending must skip the reeling animation")
         panel.orderOut(nil)
-        print("PASS: nine styles, flipped anchors, 1x/2x idle/tug/glow bounds, donut hole, badges, four stages, light/dark contrast, bidirectional tail, one-shot catch lifecycle, splash bounds and full upward retraction")
+        print("PASS: flipped anchors, 1x/2x idle/tug/glow bounds, badges, four stages, light/dark contrast, bidirectional tail, one-shot catch lifecycle, splash bounds and full upward retraction")
     }
 }

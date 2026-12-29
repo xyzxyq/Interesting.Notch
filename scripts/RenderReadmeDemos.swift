@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 @main @MainActor struct RenderReadmeDemos {
     static func main() throws {
-        for name in ["codex-completion", "codex-droplet", "music-edge", "paper-plane"] {
+        for name in ["codex-completion", "codex-fish", "music-edge", "paper-plane"] {
             let url = URL(fileURLWithPath: "docs/assets/\(name).gif")
             let frames = 100
             let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.gif.identifier as CFString, frames, nil)!
@@ -26,40 +26,47 @@ import UniformTypeIdentifiers
     static func demo(_ name: String, time: Double) -> some View {
         VStack(spacing: 0) {
             HStack {
-                Text(["codex-completion": "CODEX · 火箭与完成彩带", "codex-droplet": "CODEX · 液态提醒与合并",
+                Text(["codex-completion": "CODEX · 火箭与完成彩带", "codex-fish": "CODEX · 上鱼了",
                       "music-edge": "MUSIC · 随音乐流动的边缘", "paper-plane": "POINTER · 黑色折纸指针"][name]!)
                     .font(.system(size: 18, weight: .semibold))
                 Spacer()
-                Text("3.0.4").font(.system(size: 12, design: .monospaced)).opacity(0.6)
             }.padding(28)
             ZStack {
                 if name == "codex-completion" {
                     let rocket = min(1, time / 0.55) * (1 - min(1, max(0, (time - 4) / 0.5)))
-                    NotchShape(rocket: rocket).fill(.black)
-                        .overlay { CodexFlame(active: time > 0.55 && time < 2.25, effort: 4).opacity(time > 2 ? max(0, (2.25-time)/0.25) : 1) }
+                    let shape = NotchShape(rocket: rocket)
+                    shape.fill(.black)
+                        .overlay { CodexRocketSurface(shape: shape, effort: 6, housing: .zero, compactHeight: 32) }
+                        .overlay {
+                            let fade = min(1, max(0, (time - 0.55) / 0.2), max(0, (2.25 - time) / 0.25))
+                            CodexFlame.exhaust(effort: 6, compactHeight: 32, time: time * CodexThrust.speed(6), sparks: true)
+                                .opacity(fade)
+                        }
                         .overlay(alignment: .topLeading) {
                             Canvas { context, size in
                                 CodexConfettiFrame.draw(in: &context, size: size, elapsed: time - 2.25)
                             }.frame(width: 472, height: 232)
                         }
                         .frame(width: 280, height: 32).offset(x: -75, y: -60)
-                } else if name == "codex-droplet" {
-                    let motion = CodexDropMotion.sample(CodexDropMotion.fall,
-                        initial: .init(progress: 0, surface: 0, duration: 0), time: min(time, 1.8))
+                } else if name == "codex-fish" {
+                    let reel = min(1, max(0, (time - 4.1) / 0.36))
+                    let rise = 36 * min(1, max(0, (time - 4.34) / 0.42))
+                    let breath = (1 - cos(2 * .pi * time / 3.6)) / 2
                     VStack(spacing: 0) {
-                        NotchShape(liquid: motion.surface).fill(.black).frame(width: 280, height: 32)
-                        CodexLiquidDrop(progress: motion.progress,
-                            mergeElapsed: time > 2 ? min(time - 2, CodexMergeMotion.duration) : nil,
-                            volumeScale: time > 2 ? CodexMergeMotion.scale(for: 1 + CodexMergeMotion.absorbed(at: time - 2)) : 1)
+                        NotchShape().fill(.black).frame(width: 280, height: 32)
+                        CodexPullCordArtwork(stretch: 2 * breath, isOpen: false, count: 1,
+                            glow: breath, tailSwing: time < 1.8 ? sin(4 * .pi * time / 1.8) : 0,
+                            catching: time < 1.35, catchProgress: min(1, time / 1.35),
+                            retraction: reel, rise: rise)
                     }.offset(y: -30)
                 } else if name == "music-edge" {
                     VStack(spacing: 44) {
                         ForEach(["waterColor", "meteor"], id: \.self) { style in
                             ZStack {
-                                NotchShape().fill(.black).padding(24)
+                                NotchShape().fill(.black).padding(MusicEdgeFrame.drawingPadding)
                                 MusicEdgeFrame(shape: NotchShape(), style: style, strength: 1,
                                     energy: 0.5 + sin(time * 3) * 0.4, phase: time * 0.8, color: .cyan, reduced: false, sky: true)
-                            }.frame(width: 360, height: 80)
+                            }.frame(width: 312 + 2 * MusicEdgeFrame.drawingPadding, height: 32 + 2 * MusicEdgeFrame.drawingPadding)
                         }
                     }
                 } else {

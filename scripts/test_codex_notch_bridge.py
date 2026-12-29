@@ -5,7 +5,7 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location('bridge', Path(__file__).with_name('codex-notch-bridge.py'))
 bridge = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bridge)
-for level in ['low', 'medium', 'high', 'xhigh', 'max', 'ultra']:
+for level in ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']:
     assert bridge.update_effort(None, {'type': 'snapshot', 'conversationState': {'latestThreadSettings': {'effort': level}}}) == level
 assert bridge.update_effort('high', {'type': 'patches', 'patches': [{'op': 'replace', 'path': ['latestThreadSettings', 'effort'], 'value': 'ultra'}]}) == 'ultra'
 assert bridge.update_effort('ultra', {'type': 'patches', 'patches': [{'op': 'remove', 'path': ['latestThreadSettings', 'effort']}]}) is None

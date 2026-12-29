@@ -10,8 +10,9 @@ import SwiftUI
 import Defaults
 import Sparkle
 
-class SettingsWindowController: NSWindowController {
+final class SettingsWindowController: NSWindowController, ObservableObject {
     static let shared = SettingsWindowController()
+    @Published var selectedTab = "General"
     private var updaterController: SPUStandardUpdaterController?
     
     private init() {
@@ -56,6 +57,11 @@ class SettingsWindowController: NSWindowController {
         window.delegate = self
     }
     
+    func showFocusStatistics() {
+        selectedTab = "Focus"
+        showWindow()
+    }
+
     func showWindow() {
         if window == nil {
             window = NSWindow(

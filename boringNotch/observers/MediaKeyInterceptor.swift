@@ -45,7 +45,7 @@ final class MediaKeyInterceptor: ObservableObject {
     
     // MARK: - Event Tap
     
-    func start(promptIfNeeded: Bool = false) async {
+    @MainActor func start(promptIfNeeded: Bool = false) async {
         guard eventTap == nil else { return }
         
         // Ensure HUD replacement is enabled
@@ -96,7 +96,7 @@ final class MediaKeyInterceptor: ObservableObject {
         }
     }
     
-    func stop() {
+    @MainActor func stop() {
         if let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: false)
         }

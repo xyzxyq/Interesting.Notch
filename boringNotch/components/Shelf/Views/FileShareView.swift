@@ -20,15 +20,19 @@ struct FileShareView: View {
     @State private var isProcessing = false
     
     private var selectedProvider: QuickShareProvider {
-        quickShare.availableProviders.first(where: { $0.id == quickShareProvider }) ?? QuickShareProvider(id: "System Share Menu", imageData: nil, supportsRawText: true)
+        quickShare.provider(for: quickShareProvider)
     }
 
     var body: some View {
         dropArea
             .background(NSViewHost(view: $hostView))
+            .task {
+                if quickShare.availableProviders == [.system] {
+                    await quickShare.discoverAvailableProviders()
+                }
+            }
             .onDrop(of: [.fileURL, .url, .utf8PlainText, .plainText, .data, .image], isTargeted: $vm.dropZoneTargeting) { providers in
                 interactionNonce = .init()
-                vm.dropEvent = true
                 Task { await handleDrop(providers) }
                 return true
             }
@@ -64,9 +68,8 @@ struct FileShareView: View {
                             vm.dropZoneTargeting ? 0.11 : 0.09
                         ))
                         .frame(width: 55, height: 55)
-                    Image(systemName: "square.and.arrow.up")
                     Group {
-                        if let imgData = selectedProvider.imageData, let nsImg = NSImage(data: imgData) {
+                        if let nsImg = quickShare.image(for: selectedProvider) {
                             Image(nsImage: nsImg)
                                 .resizable()
                                 .aspectRatio(contentMode: .fit)
@@ -84,7 +87,7 @@ struct FileShareView: View {
                         .animation(NotchMotionEnvironment.interactionAnimation, value: vm.dropZoneTargeting)
                 }
 
-                Text(selectedProvider.id)
+                Text(selectedProvider.displayName)
                     .font(.system(.headline, design: .rounded))
                     .foregroundColor(.white.opacity(0.8))
 

@@ -44,10 +44,14 @@ final class NSScreen {
 enum NotchState { case closed, open }
 final class BoringViewModel {
     var screenUUID: String?
-    var notchSize = 0
+    var closedNotchSize = 0
+    var notchSize: Int { notchState == .open ? 580 : closedNotchSize }
     var notchState = NotchState.closed
     init(screenUUID: String? = nil) { self.screenUUID = screenUUID }
-    func close() { notchState = .closed }
+    func updateScreen(_ uuid: String?) {
+        screenUUID = uuid
+        closedNotchSize = getClosedNotchSize(screenUUID: uuid)
+    }
 }
 final class Window: NSObject {
     static let didChangeScreenNotification = Notification.Name("fixture.screenChanged")
@@ -108,6 +112,9 @@ ADJUST
         let h = Harness()
         h.adjustWindowPosition()
         assert(h.window?.screen === preferred && h.creations == 1)
+        h.vm.notchState = .open
+        h.adjustWindowPosition()
+        assert(h.vm.notchState == .open && h.vm.notchSize == 580 && h.vm.closedNotchSize == 1)
         weak var released = h.window
         NSScreen.screens = [fallback]
         h.adjustWindowPosition()

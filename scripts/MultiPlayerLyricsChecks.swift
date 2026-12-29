@@ -52,8 +52,13 @@ import Foundation
         // The view, automatic fetch and manual publication must all use the same preference.
         let ui = try String(contentsOfFile: "boringNotch/ContentView.swift", encoding: .utf8)
         let manager = try String(contentsOfFile: "boringNotch/managers/MusicManager.swift", encoding: .utf8)
-        assert(!ui.contains("enableCompactLyrics &&"))
-        assert(!manager.contains("Defaults[.enableCompactLyrics] &&"))
+        let compact = ui.components(separatedBy: "private var compactLyricsMode: Bool {").last!.components(separatedBy: "}")[0]
+        assert(compact.contains("musicManager.isMusicSource && enableCompactLyrics"))
+        assert(compact.contains("!motion.energySavingActive && !immersiveFocusEnabled"))
+        assert(!compact.contains("bundleIdentifier") && !compact.contains("mediaController"),
+               "Compact lyrics must not be limited to a specific player")
+        assert(manager.contains("Defaults[.enableCompactLyrics] || Defaults[.immersiveFocusEnabled]"))
+        assert(manager.contains("publishLyrics(candidate, track: track, compact: compactLyricsEnabled"))
         print("Multi-player checks passed: source changes, pause/resume/seek, NetEase clock, provider-independent lyrics and isolated cache")
     }
 }

@@ -228,6 +228,12 @@ import SwiftUI
 #if VISUAL_CHECKS
 extension CompactLyricsChecks {
     static func visualChecks() {
+        func coverSize(_ time: Double, reduced: Bool = false) -> CGFloat {
+            CompactLyricsLayout.sharedCoverSize(elapsed: time, duration: 30, sideWidth: 54, reduced: reduced)
+        }
+        assert(coverSize(0.4) == 0 && coverSize(0.5) == 22)
+        assert(coverSize(1, reduced: true) == 0 && coverSize(2, reduced: true) == 22)
+        assert(coverSize(28.8) == 22 && coverSize(28.9) == 0 && coverSize(30) == 0)
         let motion = CompactLyricsLayout.celestialMotion(elapsed: 1, ending: 0, reduced: false)
         assert(motion.turn > 0 && abs(motion.lift) > 0 && abs(motion.light) > 0)
         let still = CompactLyricsLayout.celestialMotion(elapsed: 1, ending: 0, reduced: true)
@@ -569,7 +575,9 @@ private struct TestView: View {
     var body: some View {
         CompactLyricsView(segments: clock.segments, revision: clock.revision, position: clock.position,
                           sampleDate: clock.date, rate: 1, duration: 30, isPlaying: clock.playing,
-                          tint: .white, albumArt: cover, sideWidth: 54, gap: 150, height: 26).background(.black)
+                          tint: .white, albumArt: cover, sideWidth: 54, gap: 150, height: 26,
+                          artwork: Image(nsImage: cover).resizable().clipShape(RoundedRectangle(cornerRadius: 4)))
+            .background(.black)
     }
 }
 #endif

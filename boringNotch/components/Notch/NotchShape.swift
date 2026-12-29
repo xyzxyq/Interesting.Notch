@@ -13,28 +13,24 @@ import SwiftUI
 struct NotchShape: Shape {
     private var topCornerRadius: CGFloat
     private var bottomCornerRadius: CGFloat
-    var liquid: CGFloat
     var rocket: CGFloat
 
     init(
         topCornerRadius: CGFloat? = nil,
         bottomCornerRadius: CGFloat? = nil,
-        rocket: CGFloat = 0,
-        liquid: CGFloat = 0
+        rocket: CGFloat = 0
     ) {
         self.topCornerRadius = topCornerRadius ?? 6
         self.bottomCornerRadius = bottomCornerRadius ?? 14
         self.rocket = rocket
-        self.liquid = liquid
     }
 
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>> {
-        get { .init(.init(topCornerRadius, bottomCornerRadius), .init(rocket, liquid)) }
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat> {
+        get { .init(.init(topCornerRadius, bottomCornerRadius), rocket) }
         set {
             topCornerRadius = newValue.first.first
             bottomCornerRadius = newValue.first.second
-            rocket = newValue.second.first
-            liquid = newValue.second.second
+            rocket = newValue.second
         }
     }
 
@@ -43,10 +39,20 @@ struct NotchShape: Shape {
         return (x + head) * width / max(1, width + head + tail)
     }
 
+    // Fold the nose and nozzle early so they don't grow with the expanding player.
+    var hullProgress: CGFloat {
+        let t = min(1, max(0, rocket))
+        return t * t * t
+    }
+
     func path(in rect: CGRect) -> Path {
+        path(in: rect, clearing: .zero)
+    }
+
+    func path(in rect: CGRect, clearing housing: CGSize) -> Path {
         let w = rect.width, h = rect.height
         let r = topCornerRadius, b = bottomCornerRadius
-        let t = min(1, max(0, rocket))
+        let t = hullProgress
         let head = h * 0.45, tail = h * 0.28
         func point(_ x: CGFloat, _ y: CGFloat, _ rx: CGFloat, _ ry: CGFloat) -> CGPoint {
             let insideX = Self.rocketCoordinate(rx, width: w, height: h)
@@ -54,34 +60,32 @@ struct NotchShape: Shape {
                            y: rect.minY + y + (ry - y) * t)
         }
         var path = Path()
-        path.move(to: point(0, 0, 0, 0))
+        let shoulder = h * 0.12
+        let lip = w + tail - h * 0.16
+        // A custom short island still needs a continuous black silhouette around the camera.
+        let depth = max(0, housing.height - h)
+        let bottom = h + depth
+        let left = point(r + b, h, shoulder + depth * 0.45, bottom)
+        let right = point(w - r - b, h, lip - depth * 0.7, bottom)
+        path.move(to: point(0, 0, shoulder, 0))
         path.addCurve(to: point(r, r, -head, h * 0.5),
-                      control1: point(r * 2 / 3, 0, -head * 0.30, h * 0.15),
-                      control2: point(r, r / 3, -head, h * 0.42))
+                      control1: point(r * 2 / 3, 0, -head * 0.26, 0),
+                      control2: point(r, r / 3, -head, h * 0.39))
         path.addLine(to: point(r, h - b, -head, h * 0.5))
-        path.addCurve(to: point(r + b, h, 0, h),
-                      control1: point(r, h - b / 3, -head, h * 0.58),
-                      control2: point(r + b / 3, h, -head * 0.30, h * 0.85))
-        let depth = max(0, liquid) * (1 - t)
-        let span = min(60, max(0, (w - 2 * (r + b)) / 3))
-        path.addLine(to: point(w / 2 - span, h, w / 2 - span, h))
-        path.addCurve(to: CGPoint(x: rect.midX, y: rect.maxY + depth),
-                      control1: CGPoint(x: rect.midX - span * 0.55, y: rect.maxY),
-                      control2: CGPoint(x: rect.midX - span * 0.35, y: rect.maxY + depth))
-        path.addCurve(to: point(w / 2 + span, h, w / 2 + span, h),
-                      control1: CGPoint(x: rect.midX + span * 0.35, y: rect.maxY + depth),
-                      control2: CGPoint(x: rect.midX + span * 0.55, y: rect.maxY))
-        path.addLine(to: point(w - r - b, h, w - h * 0.2, h))
-        path.addQuadCurve(to: point(w - r, h - b, w + tail, h * 0.96),
-                          control: point(w - r, h, w + tail, h))
+        path.addCurve(to: left,
+                      control1: point(r, h - b / 3, -head, h * 0.61),
+                      control2: point(r + b / 3, h, -head * 0.26, bottom))
+        path.addLine(to: right)
+        path.addQuadCurve(to: point(w - r, h - b, w + tail, h * 0.88),
+                          control: point(w - r, h, w + tail, bottom))
         path.addCurve(to: point(w - r, h - b, w + tail * 0.65, h * 0.7),
-                      control1: point(w - r, h - b, w + tail, h * 0.88),
-                      control2: point(w - r, h - b, w + tail * 0.65, h * 0.79))
+                      control1: point(w - r, h - b, w + tail, h * 0.82),
+                      control2: point(w - r, h - b, w + tail * 0.65, h * 0.77))
         path.addLine(to: point(w - r, r, w + tail * 0.65, h * 0.3))
-        path.addCurve(to: point(w - r, r, w + tail, h * 0.04),
-                      control1: point(w - r, r, w + tail * 0.65, h * 0.21),
-                      control2: point(w - r, r, w + tail, h * 0.12))
-        path.addQuadCurve(to: point(w, 0, w - h * 0.2, 0),
+        path.addCurve(to: point(w - r, r, w + tail, h * 0.12),
+                      control1: point(w - r, r, w + tail * 0.65, h * 0.23),
+                      control2: point(w - r, r, w + tail, h * 0.18))
+        path.addQuadCurve(to: point(w, 0, lip, 0),
                           control: point(w - r, 0, w + tail, 0))
         path.closeSubpath()
         return path
@@ -104,9 +108,18 @@ struct NotchShape: Shape {
             ? .easeOut(duration: 0.15)
             : .spring(response: 0.28, dampingFraction: 0.9)
     }
+    static func expansionDuration(opening: Bool, reduced: Bool = false) -> TimeInterval {
+        reduced ? 0.18 : (opening ? 0.37 : 0.345)
+    }
     static func expansionAnimation(opening: Bool, reduced: Bool) -> Animation {
-        reduced ? .easeInOut(duration: 0.18)
-            : .spring(response: opening ? 0.42 : 0.38, dampingFraction: opening ? 0.9 : 1)
+        let duration = expansionDuration(opening: opening, reduced: reduced)
+        return reduced ? .easeInOut(duration: duration)
+            : .timingCurve(0.31, 0.10, 0.38, 1, duration: duration)
+    }
+    static func expansionFrameRate(maximum: Int, variable: Bool, constrained: Bool) -> CAFrameRateRange? {
+        // Fixed-rate screens already deliver every refresh without an extra display link.
+        guard variable, maximum > 60, !constrained else { return nil }
+        return CAFrameRateRange(minimum: 60, maximum: Float(maximum), preferred: Float(maximum))
     }
     static var transientAnimation: Animation {
         NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

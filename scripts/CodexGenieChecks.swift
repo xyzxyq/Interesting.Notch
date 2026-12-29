@@ -3,8 +3,8 @@ import QuartzCore
 
 @main struct CodexGenieChecks {
     static func main() {
-        let rect = CGRect(x: 12, y: 64, width: 516, height: 536)
-        let source = CGPoint(x: 240, y: 32)
+        let rect = CGRect(x: 0, y: 0, width: 516, height: 536)
+        let source = CGPoint(x: 240, y: 39)
         let handoff = CodexGenieGeometry.handoffPhase
         let materialMidpoint = (1 + handoff) / 2
         func transformed(_ point: CGPoint, by t: CATransform3D, position: CGPoint) -> CGPoint {
@@ -56,12 +56,16 @@ import QuartzCore
             assert(opacity >= previousOpacity && opacity <= 1, "The live material must blend in continuously")
             previousOpacity = opacity
         }
+        let edgeTravel = (0...120).map { i in
+            CodexGenieGeometry.edge(at: 0.76, progress: handoff * CGFloat(i) / 120, rect: rect, source: source).center.y
+        }
+        let rise = edgeTravel.max()! - edgeTravel.last!
+        assert((2...6).contains(rise), "The lower edge should settle once, without a pronounced bounce")
+        assert(zip(edgeTravel, edgeTravel.dropFirst()).filter { $0.0 > $0.1 }.allSatisfy { $0.0 >= edgeTravel.last! - 0.01 })
         let duration = CodexGenieTransition.duration
-        assert(abs(duration * Double(handoff) - 0.88 * 0.67) < 0.00001,
-               "Deformation must retain its original duration")
-        assert(abs(duration * Double(1 - handoff) - 2 * 0.88 * 0.33) < 0.00001,
-               "The material handoff must last exactly twice as long")
-        assert(abs(duration - 1.1704) < 0.00001)
+        assert(abs(duration * Double(handoff) - 0.30) < 0.00001)
+        assert(abs(duration * Double(1 - handoff) - 0.055) < 0.00001)
+        assert(abs(duration - 0.355) < 0.00001)
         for showing in [false, true] {
             for step in 0...100 {
                 let p = CGFloat(step) / 100
@@ -71,9 +75,9 @@ import QuartzCore
             }
         }
         let closeTotal = CodexGenieGeometry.timelineTime(at: 1, showing: false)
-        assert(abs(closeTotal - 0.7096) < 0.00001)
-        let afterTakeover = CodexGenieGeometry.phase(atTimelineTime: closeTotal - 0.20, showing: false)
-        assert(afterTakeover < handoff, "Closing must already deform by 200 ms, not hold for the opening material fade")
+        assert(abs(closeTotal - 0.25) < 0.00001)
+        let afterTakeover = CodexGenieGeometry.phase(atTimelineTime: closeTotal - 0.08, showing: false)
+        assert(afterTakeover < handoff, "Closing must already deform by 80 ms, not hold for the opening material fade")
         let moving = CodexGenieGeometry.edge(at: 0, progress: afterTakeover, rect: rect, source: source)
         assert(moving.width < rect.width - 1, "The close must visibly move soon after submission")
         print("PASS: Genie geometry, strip joins, funnel and continuous live-material crossfade")

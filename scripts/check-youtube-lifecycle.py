@@ -24,7 +24,7 @@ socket = ('actor YouTubeMusicWebSocketClient {' + socket).replace('URLSessionWeb
 methods = '\n'.join(method(controller, signature) for signature in [
     'deinit {', 'private func setupAppStateObserver()', 'private func handleAppLaunched(',
     'private func handleAppTerminated(', 'private func stopPeriodicUpdates()',
-    'private func initializeIfAppActive()', 'private func scheduleReconnect()'
+    'private func initializeIfAppActive()', 'private func scheduleReconnect()', 'func updatePlaybackInfo()'
 ]).replace('NSWorkspace', 'FixtureWorkspace').replace('NSRunningApplication', 'FixtureApplication')
 source = r'''
 import Foundation
@@ -83,22 +83,37 @@ actor Messages {
             if fails { throw URLError(.cannotConnectToHost) }
             return "fixture"
         }
+        func invalidateToken() {}
     }
+    struct Track { var title = ""; var artist = ""; var isFavorite = false }
+    enum YouTubeMusicError: Error { case authenticationRequired }
+    @MainActor final class HTTP {
+        var skip = false
+        var track: CheckedContinuation<Track, Never>?
+        var like: CheckedContinuation<Like, Never>?
+        struct Like { let state: String? }
+        func getPlaybackInfo(token: String) async throws -> Track { if skip { return Track() }; return await withCheckedContinuation { track = $0 } }
+        func getLikeState(token: String) async throws -> Like { if skip { return Like(state: nil) }; return await withCheckedContinuation { like = $0 } }
+    }
+    var playbackState = Track()
+    let httpClient = HTTP()
+    func updatePlaybackState(with response: Track) async { playbackState = response }
     let authManager = Auth()
+    var connectionID = UUID()
     var updateTimer: Timer?
     var appStateObserver: Task<Void, Never>?
     var reconnectTask: Task<Void, Never>?
     var reconnectDelay: TimeInterval = 1
     var artworkFetchTask: Task<Void, Never>?
     var webSocketClient: YouTubeMusicWebSocketClient?
-    var launches: Int { authManager.calls }
+    var launches = 0
     var resets = 0
     init() { setupAppStateObserver() }
     func isActive() -> Bool { true }
-    func setupWebSocketIfPossible(token: String) async {}
-    func startPeriodicUpdates() async {}
-    func updatePlaybackInfo() async {}
-    func resetPlaybackState() { resets += 1 }
+    func setupWebSocketIfPossible(token: String) async { launches += 1; httpClient.skip = true }
+    func startPeriodicUpdates() {}
+
+    func resetPlaybackState() { resets += 1; playbackState = Track() }
     METHODS
 }
 @main struct Check {
@@ -186,7 +201,23 @@ actor Messages {
         weak var releasedRetry = retrying
         retrying = nil
         assert(releasedRetry == nil && retry.isCancelled, "Unavailable API retained the old controller through retries")
-        print("PASS: YouTube quit/reopen, controller teardown, weak/cancellable API retry, stale socket data, reconnect ownership and intentional disconnect")
+        let stale = ControllerCheck()
+        let poll = Task { await stale.updatePlaybackInfo() }
+        try await settle { await MainActor.run { stale.httpClient.track != nil } }
+        await stale.handleAppTerminated(Notification(name: FixtureWorkspace.didTerminateApplicationNotification, userInfo: info))
+        stale.httpClient.track!.resume(returning: .init(title: "old track"))
+        stale.httpClient.track = nil
+        await poll.value
+        assert(stale.playbackState.title.isEmpty && stale.httpClient.like == nil)
+        let nextPoll = Task { await stale.updatePlaybackInfo() }
+        try await settle { await MainActor.run { stale.httpClient.track != nil } }
+        stale.httpClient.track!.resume(returning: .init(title: "first track"))
+        try await settle { await MainActor.run { stale.httpClient.like != nil } }
+        stale.playbackState.title = "next track"
+        stale.httpClient.like!.resume(returning: .init(state: "LIKE"))
+        await nextPoll.value
+        assert(!stale.playbackState.isFavorite, "Late like response affected a different track")
+        print("PASS: late HTTP data and favorite state, YouTube quit/reopen, controller teardown, weak/cancellable API retry, stale socket data, reconnect ownership and intentional disconnect")
     }
 }
 '''.replace('SOCKET', socket).replace('METHODS', methods)

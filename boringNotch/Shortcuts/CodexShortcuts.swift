@@ -11,16 +11,16 @@ enum CodexShortcutAction: String, CaseIterable {
         return number - 1
     }
     var title: String {
-        if let index = optionIndex { return "选择第 \(index + 1) 个选项" }
+        if let index = optionIndex { return String(localized: "Select option \(index + 1)") }
         switch self {
-        case .confirm: return "开始输入 / 确认回复"
-        case .close: return "收起交互卡片"
-        case .ignoreCurrent: return "忽略当前提醒"
-        case .ignoreAll: return "忽略全部提醒"
-        case .nextRequest: return "下一条提醒"
-        case .previousRequest: return "上一条提醒"
-        case .nextOption: return "下一个选项"
-        case .previousOption: return "上一个选项"
+        case .confirm: return String(localized: "Start typing or send")
+        case .close: return String(localized: "Close card")
+        case .ignoreCurrent: return String(localized: "Hide this reminder")
+        case .ignoreAll: return String(localized: "Hide all reminders")
+        case .nextRequest: return String(localized: "Next request")
+        case .previousRequest: return String(localized: "Previous request")
+        case .nextOption: return String(localized: "Next option")
+        case .previousOption: return String(localized: "Previous option")
         default: return ""
         }
     }
@@ -67,9 +67,9 @@ struct CodexKeyBinding: Codable, Equatable {
     }
     func matches(_ other: Self) -> Bool { keyCode == other.keyCode && modifierBits == other.modifierBits }
     var label: String {
-        let symbols: [UInt16: String] = [36: "↩", 48: "⇥", 49: "空格", 51: "⌫", 53: "⎋", 117: "⌦", 123: "←", 124: "→", 125: "↓", 126: "↑"]
+        let symbols: [UInt16: String] = [36: "↩", 48: "⇥", 49: String(localized: "Space"), 51: "⌫", 53: "⎋", 117: "⌦", 123: "←", 124: "→", 125: "↓", 126: "↑"]
         let functionKeys: [UInt16: Int] = [122: 1, 120: 2, 99: 3, 118: 4, 96: 5, 97: 6, 98: 7, 100: 8, 101: 9, 109: 10, 103: 11, 111: 12, 105: 13, 107: 14, 113: 15, 106: 16, 64: 17, 79: 18, 80: 19, 90: 20]
-        let key = symbols[keyCode] ?? functionKeys[keyCode].map { "F\($0)" } ?? (characters.isEmpty ? "键 \(keyCode)" : characters.uppercased())
+        let key = symbols[keyCode] ?? functionKeys[keyCode].map { "F\($0)" } ?? (characters.isEmpty ? String(localized: "Key \(Int(keyCode))") : characters.uppercased())
         return (modifiers.contains(.control) ? "⌃" : "") + (modifiers.contains(.option) ? "⌥" : "")
             + (modifiers.contains(.shift) ? "⇧" : "") + (modifiers.contains(.command) ? "⌘" : "") + key
     }
@@ -111,12 +111,12 @@ struct CodexKeyBinding: Codable, Equatable {
             bindings = accepted
             if stored.values.contains(where: \.isNewline) {
                 persist()
-                error = "Shift+Enter 已保留为换行键；与它冲突的旧快捷键已清除，其他设置保持不变。"
+                error = String(localized: "Shift-Return is reserved for new lines. Only the conflicting shortcut was cleared.")
             }
         } else { bindings = initial }
     }
     func binding(for action: CodexShortcutAction) -> CodexKeyBinding? { bindings[action.rawValue] }
-    func label(for action: CodexShortcutAction) -> String { binding(for: action)?.label ?? "未设置" }
+    func label(for action: CodexShortcutAction) -> String { binding(for: action)?.label ?? String(localized: "Unassigned") }
     func action(for event: NSEvent) -> CodexShortcutAction? {
         guard event.type == .keyDown, !isRecording else { return nil }
         let candidate = CodexKeyBinding(event: event)
@@ -125,13 +125,13 @@ struct CodexKeyBinding: Codable, Equatable {
     @discardableResult func set(_ binding: CodexKeyBinding?, for action: CodexShortcutAction) -> Bool {
         if let binding {
             guard binding.isValid, !binding.reservedForEditing else {
-                error = "此组合用于文字编辑或系统操作，请选择其他按键。"; return false
+                error = String(localized: "Choose a shortcut not used for editing or by the system."); return false
             }
             guard action.allows(binding) else {
-                error = "此操作在输入时也会生效，请使用 ⌘ / ⌃ / ⌥ 组合键、Enter、Esc 或功能键。"; return false
+                error = String(localized: "Use a modifier, Return, Escape or a function key to avoid activating this command while typing."); return false
             }
             if let conflict = CodexShortcutAction.allCases.first(where: { $0 != action && self.binding(for: $0)?.matches(binding) == true }) {
-                error = "已用于“\(conflict.title)”，请先更改或清除该快捷键。"; return false
+                error = String(localized: "Change the shortcut for \(conflict.title) first."); return false
             }
         }
         bindings[action.rawValue] = binding
@@ -163,7 +163,7 @@ struct CodexLocalShortcutRecorder: NSViewRepresentable {
         @objc func toggleRecording() {
             if recording { endRecording(); window?.makeFirstResponder(nil) }
             else if window?.makeFirstResponder(self) == true {
-                recording = true; title = "请按快捷键…"; recordingChanged?(true)
+                recording = true; title = String(localized: "Press keys…"); recordingChanged?(true)
                 keyObservation = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
                     self?.endRecording()
                 }
@@ -207,6 +207,6 @@ struct CodexLocalShortcutRecorder: NSViewRepresentable {
     func updateNSView(_ view: RecorderButton, context: Context) {
         view.updateLabel(label); view.record = record; view.recordingChanged = recordingChanged
         view.setAccessibilityLabel(accessibilityName)
-        view.toolTip = "点击后按下组合键；再次点击或移开焦点取消录制。"
+        view.toolTip = String(localized: "Click and press a shortcut. Click again or move focus to cancel.")
     }
 }

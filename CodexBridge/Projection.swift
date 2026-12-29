@@ -228,7 +228,7 @@ enum Projection {
     }
     static func effort(_ previous: Any, change: Object) -> Any {
         let value = settings(["effort": previous], change: change)["effort"]
-        return ["low", "medium", "high", "xhigh", "max", "ultra"].contains(text(value)) ? value! : null
+        return ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"].contains(text(value)) ? value! : null
     }
     static func model(_ previous: Any, change: Object) -> Object {
         settings(object(previous), change: change).filter { key, value in

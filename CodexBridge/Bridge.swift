@@ -23,6 +23,10 @@ final class Bridge {
     let home: URL
     private let lock = NSLock()
     private let token: String
+    private let sessionLock = NSLock()
+    private var sessions = LocalSessions()
+    private var localReadOnly = false
+    private var localQueue = false
     private var connected = false
     private var lastContact = 0.0
     private var entries: [TaskKey: Entry] = [:]
@@ -44,18 +48,22 @@ final class Bridge {
     func snapshot(now: Double = Date().timeIntervalSince1970) -> Object {
         lock.lock(); defer { lock.unlock() }
         let fresh = connected && now - lastContact < 45
-        var tasks: [Object] = [], idle: [String] = []
+        var tasks: [Object] = [], idle: [String] = [], interrupted: [String] = []
         if fresh {
             for (key, entry) in entries.sorted(by: { $0.key.identity < $1.key.identity }) {
                 // A silent owner must not hide fresh work from other hosts or tasks.
                 guard now - entry.receivedAt < 45 else { continue }
                 if text(object(entry.runtime)["type"]) == "idle", now - entry.receivedAt < 35 { idle.append(key.identity) }
+                if text(object(entry.runtime)["type"]) == "interrupted" { interrupted.append(key.identity) }
                 if let state = entry.state {
+                    let questions: [Object] = localReadOnly ? entry.pending.map {
+                        ["id": text($0["id"]), "title": "Codex 正在等待你的回答", "options": [String](), "replyable": false]
+                    } : entry.pending
                     tasks.append(["id": key.id, "hostId": key.host, "title": "Codex task", "state": state,
                                   "isRunning": Projection.taskState(entry.runtime) == "running" && !entry.pending.contains { $0["replyable"] as? Bool == false }, "reasoningEffort": entry.effort,
                                   "model": entry.model["model"] ?? null, "modelProvider": entry.model["modelProvider"] ?? null,
                                   "serviceTier": entry.model["serviceTier"] ?? null,
-                                  "pendingQuestionIds": entry.pending.compactMap { $0["id"] as? String }, "questions": entry.pending,
+                                  "pendingQuestionIds": entry.pending.compactMap { $0["id"] as? String }, "questions": questions,
                                   "detail": state == "waiting" ? "Needs your attention in Codex" : "Codex is working"])
                 }
             }
@@ -64,7 +72,8 @@ final class Bridge {
             guard let date = number(value["updatedAt"]), let reset = number(value["resetsAt"]) else { return false }
             return now - date < 150 && now < reset
         }
-        return ["connected": fresh, "tasks": tasks, "idleTaskIds": idle, "updatedAt": lastContact, "replyToken": token,
+        return ["connected": fresh, "localReadOnly": localReadOnly, "localQueue": localQueue,
+                "tasks": tasks, "idleTaskIds": idle, "interruptedTaskIds": interrupted, "updatedAt": lastContact, "replyToken": token,
                 "allowances": allowances.filter(valid), "fuel": fuel.flatMap { valid($0) ? $0 : nil } as Any? ?? null]
     }
 
@@ -75,11 +84,13 @@ final class Bridge {
         let answer = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !answer.isEmpty, answer.unicodeScalars.count <= 4000 else { throw BridgeError.invalid("请输入有效回答（最多 4000 字）。") }
         let key = TaskKey(host: host, id: id), submission = Submission(task: key, question: questionID)
-        let entry: Entry, question: Object
+        let entry: Entry, question: Object, queue: Bool
         lock.lock()
         do {
             defer { lock.unlock() }
-            guard connected, let current = entries[key], Date().timeIntervalSince1970 - current.receivedAt <= 35, !current.owner.isEmpty else { throw BridgeError.invalid("Codex 连接已失效，请稍后重试。") }
+            queue = localQueue
+            guard connected, !localReadOnly, let current = entries[key], Date().timeIntervalSince1970 - current.receivedAt <= 35,
+                  queue ? host == "local" : !current.owner.isEmpty else { throw BridgeError.invalid("Codex 连接已失效，请稍后重试。") }
             guard let pending = current.pending.first(where: { text($0["id"]) == questionID }) else { throw BridgeError.invalid("该问题已处理或不再有效。") }
             guard pending["replyable"] as? Bool != false else { throw BridgeError.invalid("请在 Codex 中处理此请求。") }
             guard !submissions.contains(submission) else { throw BridgeError.invalid("回答已发送或正在确认，请勿重复提交。") }
@@ -89,6 +100,15 @@ final class Bridge {
         let body = try json([["questionItemId": questionID, "question": question["title"] ?? "", "answer": answer]])
         let reply = "<send_user_message_question_reply>\n" + String(decoding: body, as: UTF8.self) + "\n</send_user_message_question_reply>"
         let inputs: [Object] = [["type": "text", "text": reply, "text_elements": [Any]()]]
+        if queue {
+            do {
+                try enqueue(submission, question: question, inputs: inputs)
+                return ["accepted": true, "queued": true]
+            } catch let error as BridgeError {
+                if case .invalid = error { lock.lock(); submissions.remove(submission); lock.unlock() }
+                throw error
+            }
+        }
         let active = text(object(entry.runtime)["type"]) == "active"
         let params: Object = active
             ? ["conversationId": id, "input": inputs, "attachments": [Any](), "clientUserMessageId": UUID().uuidString.lowercased(),
@@ -106,14 +126,67 @@ final class Bridge {
         return ["accepted": true]
     }
 
+    private func localState() -> (entries: [TaskKey: Entry], probeThread: String)? {
+        sessionLock.lock(); defer { sessionLock.unlock() }
+        return sessions.read(home: home, now: Date().timeIntervalSince1970)
+    }
+
+    private func enqueue(_ submission: Submission, question: Object, inputs: [Object]) throws {
+        let key = submission.task
+        // Codex can accept the same client message ID twice. Check the actual queue after restarts.
+        guard let rows = try? queueList(home: home, threadID: key.id) else {
+            throw BridgeError.invalid("暂时无法读取 Codex 队列，请稍后重试。")
+        }
+        for row in rows {
+            for item in row["input"] as? [Object] ?? [] where text(item["type"]) == "text" {
+                if Projection.replyIDs(text(item["text"])).contains(submission.question) {
+                    if text(item["text"]) == text(inputs.first?["text"]) { return }
+                    throw BridgeError.invalid("此问题已有回复在排队，请在 Codex 中查看。")
+                }
+            }
+        }
+        // An answer from the desktop may have arrived between the poll and the click.
+        guard let current = localState()?.entries[key],
+              current.pending.contains(where: { text($0["id"]) == submission.question && text($0["title"]) == text(question["title"]) }) else {
+            throw BridgeError.invalid("该问题已处理或不再有效。")
+        }
+        let client = UUID().uuidString.lowercased()
+        let result = try appServer(home: home, method: "thread/queue/add",
+                                   params: ["threadId": key.id, "input": inputs, "clientUserMessageId": client])
+        let receipt = object(result["queuedSubmission"])
+        guard !text(receipt["id"]).isEmpty, text(receipt["clientUserMessageId"]) == client else { throw BridgeError.timeout }
+    }
+
     func start() {
         Thread.detachNewThread { [self] in
+            var canQueue = false, nextProbe = 0.0
             while true {
                 autoreleasepool {
-                    do { try listen() } catch { /* Private protocol failures never enter logs. */ }
-                    lock.lock(); connected = false; entries.removeAll(); lock.unlock()
+                    if let socket = try? Socket.unix(home.appendingPathComponent("ipc/ipc.sock").path) {
+                        lock.lock(); localReadOnly = false; localQueue = false; connected = false; entries.removeAll(); lock.unlock()
+                        do { try listen(socket) } catch { /* Private protocol failures never enter logs. */ }
+                        lock.lock(); connected = false; entries.removeAll(); lock.unlock()
+                    } else {
+                        let local = localState()
+                        if let local, monotonic() >= nextProbe {
+                            canQueue = (try? queueList(home: home, threadID: local.probeThread, probe: true)) != nil
+                            nextProbe = monotonic() + (canQueue ? 600 : 60)
+                        }
+                        lock.lock()
+                        connected = local != nil
+                        localQueue = connected && canQueue
+                        localReadOnly = connected && !canQueue
+                        entries = local?.entries ?? [:]
+                        if connected {
+                            lastContact = Date().timeIntervalSince1970
+                            submissions = submissions.filter { s in
+                                entries[s.task]?.pending.contains { text($0["id"]) == s.question } == true
+                            }
+                        }
+                        lock.unlock()
+                    }
                 }
-                Thread.sleep(forTimeInterval: 2)
+                Thread.sleep(forTimeInterval: 1)
             }
         }
         Thread.detachNewThread { [self] in
@@ -132,8 +205,7 @@ final class Bridge {
         }
     }
 
-    private func listen() throws {
-        let socket = try Socket.unix(home.appendingPathComponent("ipc/ipc.sock").path)
+    private func listen(_ socket: Socket) throws {
         func initialize() throws {
             try socket.send(["type": "request", "requestId": "notch-init", "method": "initialize", "version": 0, "params": ["clientType": "interesting-notch"]])
         }

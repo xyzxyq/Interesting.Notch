@@ -60,12 +60,18 @@ import SwiftUI
         defaults.set(true, forKey: "musicEdgeReactive")
         defer { defaults.removePersistentDomain(forName: suite) }
         let panel = NSPanel(contentRect: NSRect(x: 30, y: 30, width: 400, height: 120),
-            styleMask: [.borderless], backing: .buffered, defer: false)
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
-        let hosting = NSHostingView(rootView: MusicEdgeEffect(shape: NotchShape())
-            .frame(width: 300, height: 32).padding(40).defaultAppStorage(defaults))
+        panel.ignoresMouseEvents = true
+        panel.alphaValue = 0.01
+        func edge(_ rocket: CGFloat) -> some View {
+            MusicEdgeEffect(shape: NotchShape(rocket: rocket), yieldsToRocket: true)
+                .padding(-MusicEdgeFrame.drawingPadding)
+                .frame(width: 300, height: 32).padding(40).defaultAppStorage(defaults)
+        }
+        let hosting = NSHostingView(rootView: edge(0))
         panel.contentView = hosting
-        panel.orderFront(nil)
+        panel.orderBack(nil)
         defer { panel.orderOut(nil) }
         func advance(_ seconds: Double) {
             RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds))
@@ -100,6 +106,16 @@ import SwiftUI
         advance(0.3)
         assert(MusicEdgeAudio.shared.demand && !energies.isEmpty, "Wake must restore drawing and demand")
         timer.invalidate()
+        let lastVisible = phases.last!
+        hosting.rootView = edge(1)
+        advance(0.2)
+        clear()
+        advance(0.2)
+        assert(!MusicEdgeAudio.shared.demand && energies.isEmpty, "Hidden waves must release audio and stop drawing")
+        hosting.rootView = edge(0)
+        advance(0.25)
+        assert(MusicEdgeAudio.shared.demand && !phases.isEmpty && phases.last! >= lastVisible,
+               "Returning from the rocket must resume the same wave")
         let phase = MusicEdgePhase()
         let start = Date(timeIntervalSinceReferenceDate: 1234)
         phase.update(target: 1, paused: false, at: start)

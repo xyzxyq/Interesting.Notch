@@ -121,4 +121,4 @@ else:
             plist.unlink(missing_ok=True)
         raise
     print(('Installed Python fallback: ' if args.python else 'Installed native Swift bridge: ') + str(target))
-    print('Read-only state: http://127.0.0.1:19427/state')
+    print('Bridge status: http://127.0.0.1:19427/state')

@@ -5,10 +5,11 @@ import SwiftUI
 /// directory writes fixed-time frames and enlarged corners; otherwise benchmarks only.
 @main @MainActor struct MusicEdgeRenderChecks {
     static let styles = ["water", "waterWhite", "waterColor", "ripple", "dust", "meteor", "mist"]
+    static let size = CGSize(width: 304 + 2 * MusicEdgeFrame.drawingPadding, height: 32 + 2 * MusicEdgeFrame.drawingPadding)
     static let shape = NotchShape(topCornerRadius: 6, bottomCornerRadius: 12)
     static func effect(_ style: String, phase: Double, energy: Double = 1) -> some View {
         MusicEdgeFrame(shape: shape, style: style, strength: 1, energy: energy, phase: phase,
-                       color: .white, reduced: false).frame(width: 352, height: 80)
+                       color: .white, reduced: false).frame(width: size.width, height: size.height)
     }
     static func main() throws {
         if let directory = CommandLine.arguments.dropFirst().first {
@@ -26,9 +27,9 @@ import SwiftUI
                         ForEach([0.1, 0.7, 1.2], id: \.self) { phase in
                             ZStack {
                                 Color(white: style == "water" ? 0.6 : 0.1)
-                                shape.fill(.black).padding(24)
+                                shape.fill(.black).padding(MusicEdgeFrame.drawingPadding)
                                 effect(style, phase: phase)
-                            }.frame(width: 352, height: 80)
+                            }.frame(width: size.width, height: size.height)
                                 .frame(width: 75, height: 55, alignment: .bottomTrailing).clipped()
                                 .scaleEffect(3, anchor: .topLeading)
                                 .frame(width: 225, height: 165, alignment: .topLeading)

@@ -231,7 +231,7 @@ def update_effort(previous, change):
                 previous = (value or {}).get('effort')
             elif path == ['latestThreadSettings', 'effort']:
                 previous = value
-    return previous if previous in ('low', 'medium', 'high', 'xhigh', 'max', 'ultra') else None
+    return previous if previous in ('low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent') else None
 
 
 def update_model(previous, change):

@@ -12,32 +12,81 @@ import SwiftUI
 
 // MARK: - Music Player Components
 
-struct MusicPlayerView: View {
-    @EnvironmentObject var vm: BoringViewModel
-    let albumArtNamespace: Namespace.ID
+private struct FocusControls: View {
+    @Default(.immersiveFocusEnabled) private var enabled
+    @Default(.immersiveFocusStartedAt) private var startedAt
+    @EnvironmentObject private var vm: BoringViewModel
 
     var body: some View {
-        HStack(spacing: 4) {
-            AlbumArtView(vm: vm, albumArtNamespace: albumArtNamespace)
-                .frame(width: MusicPlayerImageSizes.size.opened.width,
-                       height: MusicPlayerImageSizes.size.opened.height)
-                .padding(.all, 5)
-            MusicControlsView().drawingGroup().compositingGroup()
+        HStack(spacing: 12) {
+            Button {
+                vm.close()
+                SettingsWindowController.shared.showFocusStatistics()
+            } label: {
+                HStack(spacing: 12) {
+                    FocusModeIcon().frame(width: 30, height: 30)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if enabled, let startedAt {
+                            Text(startedAt, style: .timer).monospacedDigit().fixedSize()
+                        } else {
+                            Text("Immersive focus")
+                        }
+                        Label("Focus statistics", systemImage: "chart.bar")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }.font(.headline)
+                }
+                .lineLimit(1).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Focus statistics")
+            Spacer(minLength: 0)
+            Button { enabled.toggle() } label: {
+                let title: LocalizedStringKey = enabled ? "End focus" : "Start focus"
+                let icon = enabled ? "stop.fill" : "play.fill"
+                ViewThatFits(in: .horizontal) {
+                    Label(title, systemImage: icon).fixedSize()
+                    Image(systemName: icon).accessibilityLabel(title)
+                }
+                .font(.body.weight(.medium))
+                .padding(.horizontal, 14).frame(height: 32)
+                .foregroundStyle(.black).background(.white, in: Capsule())
+            }
+            .help(enabled ? Text("End focus") : Text("Start focus"))
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 6)
+    }
+}
+
+struct AlbumArtSlot: PreferenceKey {
+    static let defaultValue: [NotchState: CGRect] = [:]
+    static func reduce(value: inout [NotchState: CGRect], nextValue: () -> [NotchState: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+
+    static func frame(in state: NotchState) -> some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key: Self.self, value: [state: proxy.frame(in: .named(state))])
         }
     }
 }
 
 struct AlbumArtView: View {
     @ObservedObject var musicManager = MusicManager.shared
-    @ObservedObject var vm: BoringViewModel
-    let albumArtNamespace: Namespace.ID
+    let expanded: Bool
 
     var body: some View {
-        ZStack(alignment: .bottomTrailing) {
-            if Defaults[.lightingEffect] {
-                albumArtBackground
-            }
-            albumArtButton
+        ZStack {
+            if expanded && Defaults[.lightingEffect] { albumArtBackground }
+            albumArtImage
+                .overlay(alignment: .bottomTrailing) {
+                    appIconOverlay
+                        .frame(width: 30, height: 30)
+                        .geometryGroup()
+                        .offset(x: 10, y: 10)
+                }
+                .scaleEffect(expanded && !musicManager.isPlaying ? 0.85 : 1)
+            if expanded { albumArtDarkOverlay }
         }
     }
 
@@ -58,23 +107,6 @@ struct AlbumArtView: View {
             .opacity(musicManager.isPlaying ? 0.5 : 0)
     }
 
-    private var albumArtButton: some View {
-        ZStack {
-            Button {
-                musicManager.openMusicApp()
-            } label: {
-                ZStack(alignment:.bottomTrailing) {
-                    albumArtImage
-                    appIconOverlay
-                }
-            }
-            .buttonStyle(PlainButtonStyle())
-            .scaleEffect(musicManager.isPlaying ? 1 : 0.85)
-            
-            albumArtDarkOverlay
-        }
-    }
-
     private var albumArtDarkOverlay: some View {
         Rectangle()
             .aspectRatio(1, contentMode: .fit)
@@ -82,40 +114,28 @@ struct AlbumArtView: View {
             .opacity(musicManager.isPlaying ? 0 : 0.8)
             .blur(radius: 50)
     }
-                
 
     private var albumArtImage: some View {
         Image(nsImage: musicManager.albumArt)
             .resizable()
-            .aspectRatio(1, contentMode: .fit)
-            .matchedGeometryEffect(id: "albumArt", in: albumArtNamespace)
-            .clipped()
-            .clipShape(
-                RoundedRectangle(
-                    cornerRadius: Defaults[.cornerRadiusScaling]
-                        ? MusicPlayerImageSizes.cornerRadiusInset.opened
-                        : MusicPlayerImageSizes.cornerRadiusInset.closed)
-            )
+            .clipShape(RoundedRectangle(cornerRadius: expanded && Defaults[.cornerRadiusScaling]
+                ? MusicPlayerImageSizes.cornerRadiusInset.opened : MusicPlayerImageSizes.cornerRadiusInset.closed))
     }
 
     @ViewBuilder
     private var appIconOverlay: some View {
-        if vm.notchState == .open && !musicManager.usingAppIconForArtwork {
+        if expanded && !musicManager.usingAppIconForArtwork {
             AppIcon(for: musicManager.bundleIdentifier ?? "com.apple.Music")
                 .resizable()
                 .aspectRatio(contentMode: .fill)
-                .frame(width: 30, height: 30)
-                .offset(x: 10, y: 10)
                 .transition(.scale.combined(with: .opacity))
-                .zIndex(2)
         }
     }
 }
 
-struct MusicControlsView: View {
+struct MusicPlayerView: View {
     @ObservedObject var musicManager = MusicManager.shared
-        @EnvironmentObject var vm: BoringViewModel
-        @ObservedObject var webcamManager = WebcamManager.shared
+    @EnvironmentObject var vm: BoringViewModel
     @ObservedObject private var motion = NotchMotionEnvironment.shared
     @State private var sliderValue: Double = 0
     @State private var dragging: Bool = false
@@ -124,11 +144,34 @@ struct MusicControlsView: View {
     @Default(.musicControlSlotLimit) private var slotLimit
 
     var body: some View {
-        VStack(alignment: .leading) {
-            songInfoAndSlider
-            slotToolbar
+        if !musicManager.hasPlayerContent {
+            VStack(spacing: 12) {
+                FocusControls().frame(maxHeight: .infinity)
+                Divider()
+                HStack {
+                    Label("Not playing", systemImage: "music.note")
+                        .foregroundStyle(.secondary).lineLimit(1)
+                    Spacer(minLength: 0)
+                    slotToolbar
+                }
+                .padding(.horizontal, 6)
+            }
+            .buttonStyle(.plain)
+        } else {
+            HStack(spacing: 4) {
+                Button { musicManager.openMusicApp() } label: {
+                    AlbumArtSlot.frame(in: .open).contentShape(Rectangle())
+                }
+                .accessibilityLabel(Text(musicManager.songTitle.isEmpty ? musicManager.artistName : musicManager.songTitle))
+                .frame(width: MusicPlayerImageSizes.size.opened.width, height: MusicPlayerImageSizes.size.opened.height)
+                .padding(5)
+                VStack(alignment: .leading) {
+                    songInfoAndSlider
+                    slotToolbar.frame(maxWidth: .infinity)
+                }
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(PlainButtonStyle())
     }
 
     private var songInfoAndSlider: some View {
@@ -217,12 +260,10 @@ struct MusicControlsView: View {
     private var slotToolbar: some View {
         let slots = activeSlots
         return HStack(spacing: 6) {
-            ForEach(Array(slots.enumerated()), id: \.offset) { index, slot in
+            ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in
                 slotView(for: slot)
-                    .frame(alignment: .center)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .center)
     }
 
     private var activeSlots: [MusicControlButton] {
@@ -233,7 +274,7 @@ struct MusicControlsView: View {
         let padded = slotConfig.padded(to: sanitizedLimit, filler: .none)
         let result = Array(padded.prefix(sanitizedLimit))
         // If calendar and camera are both visible alongside music, hide the edge slots
-        let shouldHideEdges = Defaults[.showCalendar] && Defaults[.showMirror] && webcamManager.cameraAvailable && vm.isCameraExpanded
+        let shouldHideEdges = Defaults[.showCalendar] && Defaults[.showMirror] && vm.isCameraExpanded
         if shouldHideEdges && result.count >= 5 {
             return Array(result.dropFirst().dropLast())
         }
@@ -276,8 +317,7 @@ struct MusicControlsView: View {
             HoverButton(icon: "goforward.15", scale: .medium) {
                 MusicManager.shared.skip(seconds: 15)
             }
-        case .none:
-            Color.clear.frame(height: 1)
+        case .none: Color.clear.frame(width: 20, height: 1)
         }
     }
 
@@ -424,10 +464,7 @@ struct VolumeControlView: View {
 
 struct NotchHomeView: View {
     @EnvironmentObject var vm: BoringViewModel
-    @ObservedObject var webcamManager = WebcamManager.shared
-    @ObservedObject var batteryModel = BatteryStatusViewModel.shared
     @ObservedObject var coordinator = BoringViewCoordinator.shared
-    let albumArtNamespace: Namespace.ID
 
     var body: some View {
         Group {
@@ -440,12 +477,12 @@ struct NotchHomeView: View {
     }
 
     private var shouldShowCamera: Bool {
-        Defaults[.showMirror] && webcamManager.cameraAvailable && vm.isCameraExpanded
+        Defaults[.showMirror] && vm.isCameraExpanded
     }
 
     private var mainContent: some View {
         HStack(alignment: .top, spacing: (shouldShowCamera && Defaults[.showCalendar]) ? 10 : 15) {
-            MusicPlayerView(albumArtNamespace: albumArtNamespace)
+            MusicPlayerView()
 
             if Defaults[.showCalendar] {
                 CalendarView()
@@ -458,15 +495,12 @@ struct NotchHomeView: View {
             }
 
             if shouldShowCamera {
-                CameraPreviewView(webcamManager: webcamManager)
+                CameraPreviewView(webcamManager: vm.webcamManager)
                     .scaledToFit()
                     .opacity(vm.notchState == .closed ? 0 : 1)
-                    .blur(radius: vm.notchState == .closed ? 20 : 0)
                     .animation(NotchMotionEnvironment.interactionAnimation, value: shouldShowCamera)
             }
         }
-        .transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .top)), removal: .opacity))
-        .blur(radius: vm.notchState == .closed ? 30 : 0)
     }
 }
 

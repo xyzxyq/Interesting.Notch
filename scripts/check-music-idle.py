@@ -15,6 +15,8 @@ skip = source.split('    func skip(seconds: TimeInterval) {', 1)[1].split('    f
 empty_check = '''
 struct EmptySourceState { let bundleIdentifier = "" }
 @MainActor final class EmptySourceCheck: ObservableObject {
+    var coordinator: EmptySourceCheck { self }
+    func hideMusicPreview() {}
     var bundleIdentifier: String?
     var songTitle = "", artistName = "", album = ""
     var usingAppIconForArtwork = false
@@ -101,6 +103,8 @@ func withAnimation(_ action: () -> Void) { action() }
         transport.skip(seconds: 15)
         assert(transport.lastSeek == 100, "Forward skip must clamp to the track duration")
         let source = EmptySourceCheck()
+        source.bundleIdentifier = "test.music"; source.lastArtworkBundleIdentifier = "test.music"
+        source.songTitle = "Example"; source.albumArt = 42
         source.isPlaying = true; source.isMusicSource = true; source.isPlayerIdle = false
         source.elapsedTime = 10; source.timestampDate = Date(timeIntervalSinceNow: -2); source.playbackRate = 1.5
         source.isFetchingLyrics = true; source.lyricsStatus = "Loading lyrics…"; source.lyricsTrack = "old track"
@@ -113,6 +117,8 @@ func withAnimation(_ action: () -> Void) { action() }
         let observer = source.objectWillChange.sink { publications += 1 }
         source.updateFromPlaybackState(EmptySourceState())
         assert(publications > 0 && !source.isPlaying && !source.isMusicSource && source.isPlayerIdle)
+        assert(source.bundleIdentifier == nil && source.songTitle.isEmpty && source.albumArt == defaultImage
+               && source.lastArtworkBundleIdentifier == nil, "Ordinary source loss retained metadata or a full-screen owner")
         let expectedPosition = 10 + source.timestampDate.timeIntervalSince(playingDate) * 1.5
         assert(source.playbackRate == 0 && abs(source.elapsedTime - expectedPosition) < 0.000001,
                "Source loss must freeze the current estimated position")

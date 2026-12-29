@@ -14,8 +14,8 @@ let batterySneakSize: CGSize = .init(width: 160, height: 1)
 
 let shadowPadding: CGFloat = 20
 let openNotchSize: CGSize = .init(width: 580, height: 190)
-// Keep the full 82-point droplet area inside the window while the notch expands
-// and the droplet retracts. Shadow padding also leaves room for spring overshoot.
+// Keep the full 82-point fish area inside the window while the notch expands
+// and the fish retracts. Shadow padding also leaves room for spring overshoot.
 let windowSize: CGSize = .init(width: openNotchSize.width + 208, height: openNotchSize.height + shadowPadding + 82)
 let cornerRadiusInsets: (opened: (top: CGFloat, bottom: CGFloat), closed: (top: CGFloat, bottom: CGFloat)) = (opened: (top: 19, bottom: 24), closed: (top: 6, bottom: 14))
 
@@ -38,43 +38,30 @@ enum MusicPlayerImageSizes {
     return nil
 }
 
-@MainActor func getClosedNotchSize(screenUUID: String? = nil) -> CGSize {
-    // Default notch size, to avoid using optionals
-    var notchHeight: CGFloat = Defaults[.nonNotchHeight]
-    var notchWidth: CGFloat = 185
-
-    var selectedScreen = NSScreen.main
-
-    if let uuid = screenUUID {
-        selectedScreen = NSScreen.screen(withUUID: uuid)
+@MainActor func getClosedNotchGeometry(screenUUID: String? = nil) -> (size: CGSize, housing: CGSize) {
+    let display = if let screenUUID { NSScreen.screen(withUUID: screenUUID) } else { NSScreen.main }
+    guard let screen = display else {
+        return (CGSize(width: 185, height: 32), .zero)
+    }
+    let cutout = screen.safeAreaInsets.top
+    var width: CGFloat = 185
+    if cutout > 0, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea,
+       left.width > 0, right.width > 0, left.width + right.width < screen.frame.width {
+        width = screen.frame.width - left.width - right.width + 4
     }
 
-    // Check if the screen is available
-    if let screen = selectedScreen {
-        // Calculate and set the exact width of the notch
-        if let topLeftNotchpadding: CGFloat = screen.auxiliaryTopLeftArea?.width,
-           let topRightNotchpadding: CGFloat = screen.auxiliaryTopRightArea?.width
-        {
-            notchWidth = screen.frame.width - topLeftNotchpadding - topRightNotchpadding + 4
-        }
-
-        // Check if the Mac has a notch
-        if screen.safeAreaInsets.top > 0 {
-            // This is a display WITH a notch - use notch height settings
-            notchHeight = Defaults[.notchHeight]
-            if Defaults[.notchHeightMode] == .matchRealNotchSize {
-                notchHeight = screen.safeAreaInsets.top
-            } else if Defaults[.notchHeightMode] == .matchMenuBar {
-                notchHeight = screen.frame.maxY - screen.visibleFrame.maxY
-            }
-        } else {
-            // This is a display WITHOUT a notch - use non-notch height settings
-            notchHeight = Defaults[.nonNotchHeight]
-            if Defaults[.nonNotchHeightMode] == .matchMenuBar {
-                notchHeight = screen.frame.maxY - screen.visibleFrame.maxY
-            }
-        }
+    let mode = cutout > 0 ? Defaults[.notchHeightMode] : Defaults[.nonNotchHeightMode]
+    let height: CGFloat
+    switch mode {
+    case .matchRealNotchSize:
+        height = cutout > 0 ? cutout : NSScreen.screens.first { $0.safeAreaInsets.top > 0 }?.safeAreaInsets.top ?? 32
+    case .matchMenuBar:
+        // An auto-hidden menu bar reports zero inset even when this display should show the notch.
+        let menu = screen.frame.maxY - screen.visibleFrame.maxY
+        height = max(cutout, menu > 0 ? menu : NSStatusBar.system.thickness)
+    case .custom:
+        height = cutout > 0 ? min(45, max(15, Defaults[.notchHeight])) : min(40, max(0, Defaults[.nonNotchHeight]))
     }
-
-    return .init(width: notchWidth, height: notchHeight)
+    let housing = cutout > 0 ? CGSize(width: width - 4, height: cutout) : .zero
+    return (CGSize(width: width, height: height), housing)
 }

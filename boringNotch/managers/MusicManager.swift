@@ -23,20 +23,21 @@ class MusicManager: ObservableObject {
     private var debounceIdleTask: Task<Void, Never>?
 
     // Helper to check if macOS has removed support for NowPlayingController
-    public private(set) var isNowPlayingDeprecated: Bool = false
+    @Published private(set) var isNowPlayingDeprecated: Bool = false
     private let mediaChecker = MediaChecker()
 
     // Active controller
     private var activeController: (any MediaControllerProtocol)?
 
     // Published properties for UI
-    @Published var songTitle: String = "I'm Handsome"
-    @Published var artistName: String = "Me"
+    @Published var songTitle: String = ""
+    @Published var artistName: String = ""
     @Published var albumArt: NSImage = defaultImage
     @Published var isPlaying = false
     @Published private(set) var isMusicSource = false
-    @Published var album: String = "Self Love"
+    @Published var album: String = ""
     @Published var isPlayerIdle: Bool = true
+    var hasPlayerContent: Bool { isPlaying || !songTitle.isEmpty || !artistName.isEmpty }
     @Published var animations: BoringAnimations = .init()
     @Published var avgColor: NSColor = .white
     @Published var bundleIdentifier: String? = nil
@@ -68,9 +69,9 @@ class MusicManager: ObservableObject {
     private var artworkGeneration: UInt64 = 0
 
     // Store last values at the time artwork was changed
-    private var lastArtworkTitle: String = "I'm Handsome"
-    private var lastArtworkArtist: String = "Me"
-    private var lastArtworkAlbum: String = "Self Love"
+    private var lastArtworkTitle: String = ""
+    private var lastArtworkArtist: String = ""
+    private var lastArtworkAlbum: String = ""
     private var lastArtworkBundleIdentifier: String? = nil
     private var lastArtworkTrackIdentifier: String?
     private var lastArtworkCatalogID: Int?
@@ -86,7 +87,7 @@ class MusicManager: ObservableObject {
         // Listen for changes to the default controller preference
         NotificationCenter.default.publisher(for: Notification.Name.mediaControllerChanged)
             .sink { [weak self] _ in
-                self?.setActiveControllerBasedOnPreference()
+                Task { @MainActor [weak self] in self?.setActiveControllerBasedOnPreference() }
             }
             .store(in: &cancellables)
 
@@ -103,7 +104,8 @@ class MusicManager: ObservableObject {
             .store(in: &cancellables)
 
         // Initialize deprecation check asynchronously
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
+            guard let self else { return }
             NotchMotionEnvironment.shared.$energySavingActive.removeDuplicates()
                 .receive(on: DispatchQueue.main)
                 .sink { [weak self] _ in self?.refreshLyrics() }
@@ -112,8 +114,8 @@ class MusicManager: ObservableObject {
                 self.isNowPlayingDeprecated = try await self.mediaChecker.checkDeprecationStatus()
                 print("Deprecation check completed: \(self.isNowPlayingDeprecated)")
             } catch {
-                print("Failed to check deprecation status: \(error). Defaulting to false.")
-                self.isNowPlayingDeprecated = false
+                print("System media probe failed: \(error). Using the player fallback.")
+                self.isNowPlayingDeprecated = true
             }
             
             // Initialize the active controller after deprecation check
@@ -140,7 +142,7 @@ class MusicManager: ObservableObject {
     }
 
     // MARK: - Setup Methods
-    private func createController(for type: MediaControllerType) -> (any MediaControllerProtocol)? {
+    @MainActor private func createController(for type: MediaControllerType) -> (any MediaControllerProtocol)? {
         invalidateLyrics()
         bundleIdentifier = nil
         // Cleanup previous controller
@@ -182,7 +184,7 @@ class MusicManager: ObservableObject {
         return newController
     }
 
-    private func setActiveControllerBasedOnPreference() {
+    @MainActor private func setActiveControllerBasedOnPreference() {
         let preferredType = Defaults[.mediaController]
         print("Preferred Media Controller: \(preferredType)")
 
@@ -216,19 +218,18 @@ class MusicManager: ObservableObject {
     @MainActor
     private func updateFromPlaybackState(_ state: PlaybackState) {
         if state.bundleIdentifier.isEmpty {
-            if isMusicSource {
+            if isMusicSource || bundleIdentifier != nil || artworkTask != nil {
+                coordinator.hideMusicPreview()
                 artworkTask?.cancel(); artworkTask = nil
                 artworkGeneration &+= 1
                 artworkData = nil
                 lastArtworkBundleIdentifier = nil
             }
-            if Defaults[.immersiveFocusEnabled] && (!songTitle.isEmpty || bundleIdentifier != nil) {
-                // Empty focus must clear the expanded player as well as the compact surface.
+            if !songTitle.isEmpty || bundleIdentifier != nil {
                 bundleIdentifier = nil
                 songTitle = ""; artistName = ""; album = ""
                 usingAppIconForArtwork = true
                 albumArt = defaultImage
-                artworkData = nil
                 invalidateLyrics()
             }
             // Source disappearance ends activity; video sources still use the
@@ -251,16 +252,12 @@ class MusicManager: ObservableObject {
             return
         }
         if isMusicSource != state.isMusicSource { isMusicSource = state.isMusicSource }
-        // Check for playback state changes (playing/paused)
-        if state.isPlaying != self.isPlaying {
+        let playbackChanged = state.isPlaying != isPlaying
+        if playbackChanged {
             NSLog("Playback state changed: \(state.isPlaying ? "Playing" : "Paused")")
             withAnimation(.smooth) {
                 self.isPlaying = state.isPlaying
                 self.updateIdleState(state: state.isPlaying)
-            }
-
-            if state.isPlaying && !state.title.isEmpty && !state.artist.isEmpty {
-                self.updateSneakPeek()
             }
         }
 
@@ -274,15 +271,15 @@ class MusicManager: ObservableObject {
 
         // Check for artwork changes
         let artworkChanged = state.artwork != self.artworkData
-        let hasContentChange = titleChanged || artistChanged || albumChanged || artworkChanged || bundleChanged || trackChanged
-            || (catalogChanged && usingAppIconForArtwork)
+        let newTrack = titleChanged || artistChanged || albumChanged || bundleChanged || trackChanged
+        let hasContentChange = newTrack || artworkChanged || (catalogChanged && usingAppIconForArtwork)
 
         // Handle artwork and visual transitions for changed content
         if hasContentChange {
             artworkTask?.cancel(); artworkTask = nil
             artworkGeneration &+= 1
             self.artworkData = state.artwork
-            if state.isMusicSource { self.triggerFlipAnimation() }
+            if state.isMusicSource && newTrack { self.triggerFlipAnimation() }
 
             if !state.isMusicSource {
                 if bundleChanged || !usingAppIconForArtwork {
@@ -290,7 +287,7 @@ class MusicManager: ObservableObject {
                     updateAlbumArt(newAlbumArt: AppIconAsNSImage(for: state.bundleIdentifier) ?? defaultImage)
                 }
             } else {
-                if titleChanged || artistChanged || albumChanged || bundleChanged || trackChanged {
+                if newTrack {
                     self.usingAppIconForArtwork = true
                     self.updateAlbumArt(newAlbumArt: AppIconAsNSImage(for: state.bundleIdentifier) ?? defaultImage)
                 }
@@ -304,12 +301,6 @@ class MusicManager: ObservableObject {
             self.lastArtworkBundleIdentifier = state.bundleIdentifier
             self.lastArtworkTrackIdentifier = state.trackIdentifier
             self.lastArtworkCatalogID = state.catalogID
-
-            // Only update sneak peek if there's actual content and something changed
-            if !state.title.isEmpty && !state.artist.isEmpty && state.isPlaying {
-                self.updateSneakPeek()
-            }
-
         }
 
         let timeChanged = state.currentTime != self.elapsedTime
@@ -366,6 +357,13 @@ class MusicManager: ObservableObject {
         }
         
         if self.timestampDate != state.lastUpdated { self.timestampDate = state.lastUpdated }
+        if playbackChanged || newTrack {
+            if state.isPlaying && state.isMusicSource && !state.title.isEmpty && !state.artist.isEmpty {
+                updateSneakPeek()
+            } else {
+                coordinator.hideMusicPreview()
+            }
+        }
         refreshLyrics()
     }
 
@@ -633,14 +631,12 @@ class MusicManager: ObservableObject {
             debounceIdleTask?.cancel()
         } else {
             debounceIdleTask?.cancel()
-            debounceIdleTask = Task { [weak self] in
-                guard let self = self else { return }
+            debounceIdleTask = Task { @MainActor [weak self] in
                 do { try await Task.sleep(for: .seconds(Defaults[.waitInterval])) }
                 catch { return }
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    self.isPlayerIdle = !self.isPlaying
-                }
+                guard let self, !Task.isCancelled, !isPlaying else { return }
+                isPlayerIdle = true
+                debounceIdleTask = nil
             }
         }
     }

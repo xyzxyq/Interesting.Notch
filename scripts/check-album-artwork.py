@@ -38,7 +38,6 @@ func AppIconAsNSImage(for bundle: String) -> NSImage? { nil }
 ''' + method.replace('AlbumArtwork.fetch(for: state)', 'Fixture.fetch(state)') + r'''
 }
 @main @MainActor struct Check {
-    static func settle() async { try? await Task.sleep(for: .milliseconds(80)) }
     static func png(_ color: NSColor) -> Data {
         let image = NSImage(size: NSSize(width: 8, height: 8), flipped: false) { rect in
             color.setFill(); rect.fill(); return true
@@ -94,11 +93,20 @@ func AppIconAsNSImage(for bundle: String) -> NSImage? { nil }
             assertionFailure("HTTP failure was accepted")
         } catch {}
         let manager = Manager()
+        // A decode may finish after an arbitrary sleep, especially during a Release build.
+        func settle() async {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while manager.artworkTask != nil && Fixture.pending[manager.lastArtworkTitle] == nil {
+                precondition(ContinuousClock.now < deadline, "Artwork neither completed nor requested a fixture")
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+        }
         manager.apply(state("A")); await settle()
+        let first = manager.artworkTask
         manager.apply(state("B")); await settle()
         Fixture.pending.removeValue(forKey:"B")!.resume(returning:blueData); await settle()
         assert(!manager.usingAppIconForArtwork && !red(manager.albumArt))
-        Fixture.pending.removeValue(forKey:"A")!.resume(returning:redData); await settle()
+        Fixture.pending.removeValue(forKey:"A")!.resume(returning:redData); await first?.value
         assert(!red(manager.albumArt), "Late A artwork replaced current B")
         let calls = Fixture.calls
         for _ in 0..<10 { manager.apply(state("B")) }
@@ -117,12 +125,13 @@ func AppIconAsNSImage(for bundle: String) -> NSImage? { nil }
         manager.apply(state("return",art:blueData)); await settle()
         assert(!manager.usingAppIconForArtwork, "Returning music with identical artwork remained hidden")
         manager.apply(state("late")); await settle()
+        let late = manager.artworkTask
         manager.apply(video)
-        Fixture.pending.removeValue(forKey:"late")!.resume(returning:redData); await settle()
+        Fixture.pending.removeValue(forKey:"late")!.resume(returning:redData); await late?.value
         assert(manager.usingAppIconForArtwork && manager.albumArt === defaultImage, "Cancelled music request replaced another source")
         manager.apply(state("retry")); await settle()
         Fixture.pending.removeValue(forKey:"retry")!.resume(throwing:URLError(.timedOut))
-        try await Task.sleep(for: .milliseconds(2200))
+        await settle()
         Fixture.pending.removeValue(forKey:"retry")!.resume(returning:redData); await settle()
         assert(!manager.usingAppIconForArtwork && red(manager.albumArt), "Transient failure did not recover")
         manager.apply(state("native",art:redData)); await settle()

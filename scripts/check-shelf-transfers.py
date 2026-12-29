@@ -8,6 +8,8 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 view_model = (root/'boringNotch/components/Shelf/ViewModels/ShelfItemViewModel.swift').read_text()
 images = (root/'boringNotch/components/Shelf/Services/ImageProcessingService.swift').read_text()
+discovery = (root/'boringNotch/components/Shelf/Services/QuickShareService.swift').read_text().split('// MARK: - File Picker')[0]
+discovery = discovery.replace('NSSharingService(named: .sendViaAirDrop)?.title', '"隔空投送"') + '}\n'
 
 def method(source, signature):
     start = source.index(signature)
@@ -28,6 +30,15 @@ source = r'''
 import Foundation
 import AppKit
 import PDFKit
+struct ShareServiceFinder {
+    @MainActor func findApplicableServices(for items: [Any]) async -> [NSSharingService] {
+        ["Mail", "隔空投送", "Mail", "System Share Menu"].map {
+            NSSharingService(title: $0, image: NSImage(size: .init(width: 16, height: 16)), alternateImage: nil) {
+                fatalError("Discovery must not share files")
+            }
+        }
+    }
+}
 @MainActor enum AccessLedger {
     static var counts: [URL: Int] = [:]
 }
@@ -96,6 +107,13 @@ ERRORS
         fatalError("Shelf fixture did not settle")
     }
     @MainActor static func main() async throws {
+        let services = QuickShareService.shared
+        await services.discoverAvailableProviders()
+        assert(services.availableProviders.map(\.id) == ["AirDrop", "Mail", "System Share Menu"])
+        assert(services.provider(for: "AirDrop").displayName == "隔空投送")
+        assert(services.provider(for: "隔空投送").id == "AirDrop")
+        assert(services.provider(for: "Mail").id == "Mail")
+        assert(services.provider(for: "Missing") == .system && services.image(for: .system) == nil)
         let firstURL = URL(fileURLWithPath: "/fixture/first"), secondURL = URL(fileURLWithPath: "/fixture/second")
         let first = ShelfItem(kind: .file, url: firstURL), second = ShelfItem(kind: .file, url: secondURL)
         var model: ShareCheck? = ShareCheck(item: first)
@@ -162,7 +180,7 @@ ERRORS
 '''.replace('SHARE', share).replace('PDF\n', pdf + '\n').replace('ERRORS', errors)
 with tempfile.TemporaryDirectory(prefix='notch-shelf-transfers-') as temp:
     temp = Path(temp)
-    (temp/'Check.swift').write_text(source)
+    (temp/'Check.swift').write_text(discovery + source)
     env = dict(os.environ, DEVELOPER_DIR='/Applications/Xcode.app/Contents/Developer')
     env.pop('SDKROOT', None)
     subprocess.run(['xcrun', 'swiftc', '-swift-version', '5', '-parse-as-library',

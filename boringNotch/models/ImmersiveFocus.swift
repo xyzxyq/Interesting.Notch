@@ -2,7 +2,7 @@ import Foundation
 
 enum ImmersiveFocus {
     static func transitionDuration(enabled: Bool, reducedMotion: Bool) -> Double {
-        reducedMotion ? 0.12 : enabled ? 0.42 : 0.28
+        reducedMotion ? 0.12 : enabled ? 0.38 : 0.32
     }
 
     // Wake the container at lyric boundaries; only the visible glyphs need a frame clock.
@@ -23,7 +23,9 @@ enum ImmersiveFocus {
     }
 
     static func sessionStart(enabled: Bool, stored: Date?, now: Date = Date()) -> Date? {
-        enabled ? (stored ?? now) : nil
+        guard enabled else { return nil }
+        guard let stored, stored <= now, now.timeIntervalSince(stored).isFinite else { return now }
+        return stored
     }
 
     static func elapsedLabel(since start: Date, now: Date = Date()) -> (value: String, unit: String) {

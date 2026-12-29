@@ -32,7 +32,7 @@ def main():
                     dict(type='active', activeFlags=['waitingOnUserInput'])]:
         for pending in [False, True]:
             compare('task_state', runtime, pending)
-    for effort in ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'bad', None]:
+    for effort in ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent', 'bad', None]:
         change = dict(type='snapshot', conversationState=dict(latestThreadSettings=dict(effort=effort)))
         compare('update_effort', None, change)
         compare('update_effort', 'high', dict(type='patches', patches=[dict(op='remove', path=['latestThreadSettings', 'effort'])]))
@@ -313,7 +313,7 @@ REFRESH_BODY
         env = dict(os.environ, DEVELOPER_DIR='/Applications/Xcode.app/Contents/Developer')
         optimization = ['-O', '-assert-config', 'Debug'] if '--benchmark' in sys.argv else []
         subprocess.run(['xcrun', 'swiftc'] + optimization + ['-swift-version', '5', str(ROOT / 'CodexBridge/Projection.swift'),
-                        str(ROOT / 'CodexBridge/Transport.swift'), str(path / 'Bridge.swift'),
+                        str(ROOT / 'CodexBridge/Transport.swift'), str(ROOT / 'CodexBridge/LocalSessions.swift'), str(path / 'Bridge.swift'),
                         str(runner), '-o', str(path / 'check')], env=env, check=True)
         result = subprocess.run([str(path / 'check')], input=''.join(json.dumps(f[0], ensure_ascii=False)+'\n' for f in fixtures),
                                 text=True, capture_output=True)

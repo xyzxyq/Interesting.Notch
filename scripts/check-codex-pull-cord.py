@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the production pull-cord artwork and anchor with isolated motion/anchor fixtures."""
+"""Check the production pull-cord artwork and anchor with an isolated motion fixture."""
 import os
 from pathlib import Path
 import platform
@@ -15,16 +15,6 @@ import SwiftUI
 @MainActor final class NotchMotionEnvironment: ObservableObject {
     static let shared = NotchMotionEnvironment()
     @Published var suspended = false
-}
-
-struct CodexDropAnchor: NSViewRepresentable {
-    let view: NSView
-    var identifier = "codex-drop-anchor"
-    func makeNSView(context: Context) -> NSView {
-        view.identifier = NSUserInterfaceItemIdentifier(identifier)
-        return view
-    }
-    func updateNSView(_ nsView: NSView, context: Context) {}
 }
 ''')
 env = dict(os.environ, DEVELOPER_DIR='/Applications/Xcode.app/Contents/Developer')

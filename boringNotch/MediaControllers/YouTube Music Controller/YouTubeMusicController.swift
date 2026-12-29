@@ -11,6 +11,7 @@ import Combine
 import SwiftUI
 import ImageIO
 
+@MainActor
 final class YouTubeMusicController: MediaControllerProtocol {
     // MARK: - Published Properties
     @Published var playbackState = PlaybackState(
@@ -24,11 +25,11 @@ final class YouTubeMusicController: MediaControllerProtocol {
         $playbackState.eraseToAnyPublisher()
     }
 
-    var supportsVolumeControl: Bool {
+    nonisolated var supportsVolumeControl: Bool {
         return true
     }
 
-    var supportsFavorite: Bool { true }
+    nonisolated var supportsFavorite: Bool { true }
 
     func setFavorite(_ favorite: Bool) async {
         do {
@@ -51,6 +52,7 @@ final class YouTubeMusicController: MediaControllerProtocol {
     private let authManager: YouTubeMusicAuthManager
     private var webSocketClient: YouTubeMusicWebSocketClient?
     
+    private var connectionID = UUID()
     private var updateTimer: Timer?
     private var appStateObserver: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
@@ -117,37 +119,26 @@ final class YouTubeMusicController: MediaControllerProtocol {
     
     func updatePlaybackInfo() async {
         guard isActive() else {
-            await resetPlaybackState()
+            resetPlaybackState()
             return
         }
         
+        let id = connectionID
         do {
             let token = try await authManager.authenticate()
             let response = try await httpClient.getPlaybackInfo(token: token)
+            guard id == connectionID, !Task.isCancelled, isActive() else { return }
             await updatePlaybackState(with: response)
-            // Fetch like state if supported
-            do {
-                let likeResp = try await httpClient.getLikeState(token: token)
-                var newState = playbackState
-                    if let state = likeResp.state {
-                        switch state.uppercased() {
-                        case "LIKE":
-                            newState.isFavorite = true
-                        case "DISLIKE":
-                            // We don't have a separate dislike UI yet, treat as not favorited
-                            newState.isFavorite = false
-                        default:
-                            newState.isFavorite = false
-                        }
-                    } else {
-                        newState.isFavorite = false
-                    }
-                playbackState = newState
-            } catch {
-                // Don't treat it as an error if the like endpoint doesn't exist — just skip
+            let title = playbackState.title
+            let artist = playbackState.artist
+            // Older players have no like endpoint. Never apply the response to the next track.
+            if let like = try? await httpClient.getLikeState(token: token),
+               id == connectionID, !Task.isCancelled, playbackState.title == title, playbackState.artist == artist {
+                let favorite = like.state?.uppercased() == "LIKE"
+                if playbackState.isFavorite != favorite { playbackState.isFavorite = favorite }
             }
         } catch YouTubeMusicError.authenticationRequired {
-            await authManager.invalidateToken()
+            if id == connectionID { await authManager.invalidateToken() }
         } catch {
             print("[YouTubeMusicController] Failed to update playback info: \(error)")
         }
@@ -195,32 +186,29 @@ final class YouTubeMusicController: MediaControllerProtocol {
             return
         }
         
-        Task { @MainActor in
-            stopPeriodicUpdates()
-            reconnectTask?.cancel()
-            reconnectTask = nil
-            artworkFetchTask?.cancel()
-            artworkFetchTask = nil
-        }
-        
-        Task {
-            await webSocketClient?.disconnect()
-            webSocketClient = nil
-        }
-        
-        await resetPlaybackState()
+        connectionID = UUID()
+        stopPeriodicUpdates()
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        let client = webSocketClient
+        webSocketClient = nil
+        resetPlaybackState()
+        await client?.disconnect()
     }
-    
+
     private func initializeIfAppActive() async {
-        guard isActive(), !Task.isCancelled else { return }
-        
+        guard isActive(), !Task.isCancelled, webSocketClient == nil else { return }
+        let id = UUID()
+        connectionID = id
         do {
             let token = try await authManager.authenticate()
-            guard isActive(), !Task.isCancelled else { return }
+            guard id == connectionID, isActive(), !Task.isCancelled else { return }
             await setupWebSocketIfPossible(token: token)
-            await startPeriodicUpdates()
+            guard id == connectionID, isActive(), !Task.isCancelled else { return }
+            startPeriodicUpdates()
             await updatePlaybackInfo()
         } catch {
+            guard id == connectionID else { return }
             print("[YouTubeMusicController] Failed to initialize: \(error)")
             await scheduleReconnect()
         }
@@ -232,21 +220,27 @@ final class YouTubeMusicController: MediaControllerProtocol {
             return
         }
         
+        let id = connectionID
         let client = YouTubeMusicWebSocketClient(
-            onMessage: { [weak self] data in
-                await self?.handleWebSocketMessage(data)
+            onMessage: { @MainActor [weak self] data in
+                guard let self, self.connectionID == id else { return }
+                await self.handleWebSocketMessage(data)
             },
-            onDisconnect: { [weak self] in
-                await self?.handleWebSocketDisconnect()
+            onDisconnect: { @MainActor [weak self] in
+                guard let self, self.connectionID == id else { return }
+                await self.handleWebSocketDisconnect()
             }
         )
-        
+
+        webSocketClient = client
         do {
             try await client.connect(to: wsURL, with: token)
-            webSocketClient = client
-            stopPeriodicUpdates() // WebSocket will provide real-time updates
+            guard webSocketClient === client else { await client.disconnect(); return }
+            stopPeriodicUpdates()
             reconnectDelay = configuration.reconnectDelay.lowerBound
         } catch {
+            guard webSocketClient === client else { return }
+            webSocketClient = nil
             print("[YouTubeMusicController] WebSocket connection failed: \(error)")
             await scheduleReconnect()
         }
@@ -320,7 +314,7 @@ final class YouTubeMusicController: MediaControllerProtocol {
     
     private func handleWebSocketDisconnect() async {
         webSocketClient = nil
-        await startPeriodicUpdates() // Fallback to polling
+        startPeriodicUpdates() // Fallback to polling
         await scheduleReconnect()
     }
     
@@ -338,7 +332,7 @@ final class YouTubeMusicController: MediaControllerProtocol {
         }
     }
     
-    private func startPeriodicUpdates() async {
+    private func startPeriodicUpdates() {
         guard isActive() && webSocketClient == nil else { return }
         
         stopPeriodicUpdates()

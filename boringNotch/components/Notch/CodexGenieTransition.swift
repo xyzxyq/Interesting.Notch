@@ -2,27 +2,29 @@ import AppKit
 import QuartzCore
 
 enum CodexGenieGeometry {
-    static let deformationDuration = 0.5896
-    static let materialDuration = 0.5808
-    static let closingMaterialDuration = 0.12
+    static let deformationDuration = 0.30
+    static let materialDuration = 0.055
+    static let closingDeformationDuration = 0.21
+    static let closingMaterialDuration = 0.04
     static let duration = deformationDuration + materialDuration
     static let handoffPhase = CGFloat(deformationDuration / duration)
 
-    // Keep the approved opening handoff; closing only needs a brief snapshot takeover.
+    // Both directions follow the same surface. Closing spends less time near the settled end.
     static func timelineTime(at progress: CGFloat, showing: Bool) -> Double {
         let p = min(1, max(0, progress))
         if showing { return Double(p) * duration }
-        return Double(min(1, p / handoffPhase)) * deformationDuration
-            + Double(max(0, (p - handoffPhase) / (1 - handoffPhase))) * closingMaterialDuration
+        if p >= handoffPhase {
+            return closingDeformationDuration + closingMaterialDuration * Double((p - handoffPhase) / (1 - handoffPhase))
+        }
+        return closingDeformationDuration * (1 - pow(1 - Double(p / handoffPhase), 1.5))
     }
 
     static func phase(atTimelineTime time: Double, showing: Bool) -> CGFloat {
         if showing { return min(1, max(0, CGFloat(time / duration))) }
-        if time <= deformationDuration {
-            return handoffPhase * min(1, max(0, CGFloat(time / deformationDuration)))
+        if time >= closingDeformationDuration {
+            return handoffPhase + (1 - handoffPhase) * min(1, CGFloat((time - closingDeformationDuration) / closingMaterialDuration))
         }
-        return handoffPhase + (1 - handoffPhase)
-            * min(1, max(0, CGFloat((time - deformationDuration) / closingMaterialDuration)))
+        return handoffPhase * CGFloat(1 - pow(1 - max(0, time / closingDeformationDuration), 2.0 / 3.0))
     }
 
     static func smooth(_ value: CGFloat) -> CGFloat {
@@ -39,13 +41,18 @@ enum CodexGenieGeometry {
         let p = min(1, max(0, progress / handoffPhase)), u = min(1, max(0, fraction))
         if p == 0 { return (source, 0) }
         if p == 1 { return (CGPoint(x: rect.midX, y: rect.minY + rect.height * u), rect.width) }
-        let delay = 0.38 * (1 - u)
-        let spread = smooth((p - delay) / (1 - delay))
-        let neck = min(14, rect.width) * smooth(p / 0.12)
-        let top = source.y + (rect.minY - source.y) * smooth((p - 0.22) / 0.78)
-        let bottom = source.y + (rect.maxY - source.y) * smooth(p)
+        // Let the lower edge lead. Compress the rows near the line along both axes.
+        let delay = 0.35 * (1 - smooth((u + 0.05) / 0.58))
+        let t = max(0, (p - delay) / (1 - delay))
+        let spread = t * t * (6 + t * (3 * t - 8))
+        let neck = min(26, rect.width) * smooth(p / 0.16)
+        // A single small vertical overshoot settles with zero velocity before the handoff.
+        let remaining = 1 - p
+        let flight = 1 - remaining * remaining * remaining * (1 + 3 * p - 7.35 * p * p)
+        let travel = flight * (1 - 0.48 * (1 - spread) * (1 - smooth((p - 0.2) / 0.56)))
         return (CGPoint(x: source.x + (rect.midX - source.x) * spread,
-                        y: top + (bottom - top) * u), neck + (rect.width - neck) * spread)
+                        y: source.y + (rect.minY + rect.height * u - source.y) * travel),
+                neck + (rect.width - neck) * spread)
     }
 
     static func strip(from start: CGFloat, to end: CGFloat, progress: CGFloat, rect: CGRect, source: CGPoint) -> (position: CGPoint, transform: CATransform3D) {
@@ -75,8 +82,7 @@ enum CodexGenieGeometry {
     private var source = CGPoint.zero
     private var startedAt = 0.0
     private var runningDuration = 0.0
-    private var from: CGFloat = 0
-    private var target: CGFloat = 0
+    private var phases: [CGFloat] = []
     private var completionWork: DispatchWorkItem?
     private var handoffWork: DispatchWorkItem?
     private var generation = 0
@@ -98,7 +104,9 @@ enum CodexGenieGeometry {
             return false
         }
         let reversing = self.host === host && overlay?.superview === parent && rect == snapshotRect && self.source == source
-        let current = reversing ? progress(at: CACurrentMediaTime()) : (showing ? CGFloat(0) : 1)
+        let now = CACurrentMediaTime()
+        let current = reversing ? progress(at: now) : (showing ? CGFloat(0) : 1)
+        let velocity = reversing ? (current - progress(at: now - 1.0 / 120)) * 120 : 0
         if !reversing {
             cancel()
             host.layoutSubtreeIfNeeded()
@@ -119,10 +127,10 @@ enum CodexGenieGeometry {
             for index in 0..<count {
                 let first = index * image.height / count
                 let last = (index + 1) * image.height / count
-                guard let slice = image.cropping(to: CGRect(x: 0, y: first, width: image.width, height: last - first)) else { return false }
                 let start = CGFloat(first) / CGFloat(image.height), end = CGFloat(last) / CGFloat(image.height)
                 let layer = CALayer()
-                layer.contents = slice
+                layer.contents = image
+                layer.contentsRect = CGRect(x: 0, y: start, width: 1, height: end - start)
                 layer.contentsScale = CGFloat(image.width) / snapshotRect.width
                 layer.contentsGravity = .resize
                 layer.minificationFilter = .linear
@@ -145,13 +153,25 @@ enum CodexGenieGeometry {
         handoffWork = nil
         generation += 1
         let token = generation
-        from = current
-        target = showing ? 1 : 0
+        let from = current, target: CGFloat = showing ? 1 : 0
         let firstTime = CodexGenieGeometry.timelineTime(at: from, showing: showing)
         let lastTime = CodexGenieGeometry.timelineTime(at: target, showing: showing)
-        runningDuration = max(0.08, abs(lastTime - firstTime))
-        let phases = (0...60).map {
-            CodexGenieGeometry.phase(atTimelineTime: firstTime + (lastTime - firstTime) * Double($0) / 60, showing: showing)
+        let handoff = CodexGenieGeometry.handoffPhase
+        let handoffTime = CodexGenieGeometry.timelineTime(at: handoff, showing: showing)
+        let span = max(1.0 / 30, abs(lastTime - firstTime))
+        // A quick second click brakes the previous movement instead of instantly reversing its velocity.
+        let brake = reversing && from < handoff ? min(0.06, span * 0.6, abs(handoffTime - firstTime)) : 0
+        runningDuration = span + brake / 2
+        let samples = ceil(runningDuration * 120)
+        phases = (0...Int(samples)).map { index in
+            let elapsed = runningDuration * Double(index) / samples
+            let travel = elapsed < brake ? elapsed * elapsed / (2 * brake) : elapsed - brake / 2
+            let time = firstTime + (lastTime - firstTime) * (travel / span)
+            let phase = CodexGenieGeometry.phase(atTimelineTime: time, showing: showing)
+            guard elapsed < brake else { return phase }
+            let remaining = 1 - elapsed / brake
+            let carry = velocity * elapsed * remaining * remaining
+            return min(handoff, max(from / 2, phase + carry))
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -178,9 +198,8 @@ enum CodexGenieGeometry {
             strip.layer.add(group, forKey: "genie")
         }
         if let layer = overlay?.layer {
-            // Preserve the initial 70.4 ms reveal independently of the longer material handoff.
-            let appearancePhase = CGFloat(0.0704 / Self.duration)
-            let opacities = phases.map { min(1, $0 / appearancePhase) * (1 - CodexGenieGeometry.materialOpacity(at: $0)) }
+            let appearancePhase = 0.27 * CodexGenieGeometry.handoffPhase
+            let opacities = phases.map { CodexGenieGeometry.smooth($0 / appearancePhase) * (1 - CodexGenieGeometry.materialOpacity(at: $0)) }
             layer.removeAllAnimations()
             layer.opacity = Float(opacities.last!)
             let fade = CAKeyframeAnimation(keyPath: "opacity")
@@ -192,11 +211,10 @@ enum CodexGenieGeometry {
         CATransaction.commit()
         startedAt = CACurrentMediaTime()
         let deadline = DispatchTime.now()
-        let handoff = CodexGenieGeometry.handoffPhase
         if (from < handoff && target >= handoff) || (from >= handoff && target < handoff) {
             let enteringMaterial = target > from
-            let handoffTime = CodexGenieGeometry.timelineTime(at: handoff, showing: showing)
-            let delay = runningDuration * abs((handoffTime - firstTime) / (lastTime - firstTime))
+            let crossing = span * abs((handoffTime - firstTime) / (lastTime - firstTime))
+            let delay = crossing + brake / 2
             let work = DispatchWorkItem { [weak self] in
                 guard let self, self.generation == token else { return }
                 self.host?.alphaValue = enteringMaterial ? 1 : 0
@@ -216,12 +234,10 @@ enum CodexGenieGeometry {
     }
 
     private func progress(at time: Double) -> CGFloat {
-        guard runningDuration > 0 else { return target }
-        let showing = target > from
-        let first = CodexGenieGeometry.timelineTime(at: from, showing: showing)
-        let last = CodexGenieGeometry.timelineTime(at: target, showing: showing)
-        let fraction = min(1, max(0, (time - startedAt) / runningDuration))
-        return CodexGenieGeometry.phase(atTimelineTime: first + (last - first) * fraction, showing: showing)
+        guard phases.count >= 2 else { return 0 }
+        let t = min(1, max(0, (time - startedAt) / runningDuration)) * Double(phases.count - 1)
+        let index = min(Int(t), phases.count - 2)
+        return phases[index] + (phases[index + 1] - phases[index]) * (t - Double(index))
     }
 
     func cancel() {
@@ -237,6 +253,7 @@ enum CodexGenieGeometry {
         CATransaction.commit()
         overlay = nil
         strips.removeAll()
+        phases.removeAll()
         host = nil
     }
 }

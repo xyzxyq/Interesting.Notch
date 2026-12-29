@@ -209,7 +209,6 @@ final class ShelfItemViewModel: ObservableObject {
             if case .link(let url) = itm.kind { return url }
             return nil
         }
-        let selectedFolderURLs = selectedFileURLs.filter { isDirectory($0) }
         // URLs valid for Open/Open With (exclude folders)
         let selectedOpenableURLs = selectedItems.compactMap { itm -> URL? in
             if let u = itm.fileURL { return isDirectory(u) ? nil : u }
@@ -472,10 +471,10 @@ final class ShelfItemViewModel: ObservableObject {
             case "Show in Finder":
                 let selected = ShelfSelectionModel.shared.selectedItems(in: ShelfStateViewModel.shared.items)
                 Task {
-                    let urls = await selected.asyncCompactMap { item -> URL? in
+                    let urls = selected.compactMap { item -> URL? in
                         if case .file = item.kind {
                             // Use immediate update for user-initiated menu action
-                            return await ShelfStateViewModel.shared.resolveAndUpdateBookmark(for: item)
+                            return ShelfStateViewModel.shared.resolveAndUpdateBookmark(for: item)
                         }
                         return nil
                     }
@@ -506,7 +505,7 @@ final class ShelfItemViewModel: ObservableObject {
                 
                 pb.clearContents()
                 Task {
-                    let fileURLs = await selected.asyncCompactMap { item -> URL? in
+                    let fileURLs = selected.compactMap { item -> URL? in
                         if case .file = item.kind {
                             return ShelfStateViewModel.shared.resolveAndUpdateBookmark(for: item)
                         }
@@ -546,23 +545,19 @@ final class ShelfItemViewModel: ObservableObject {
                 guard !fileURLs.isEmpty else { break }
 
                 Task {
-                    do {
-                        // Create ZIP in a temporary location while holding access to selected resources
-                        if let zipTempURL = try await fileURLs.accessSecurityScopedResources(accessor: { urls in
-                            await TemporaryFileStorageService.shared.createZip(from: urls)
-                        }) {
-                            if let bookmark = try? Bookmark(url: zipTempURL) {
-                                let newItem = ShelfItem(kind: .file(bookmark: bookmark.data), isTemporary: true)
-                                ShelfStateViewModel.shared.add([newItem])
-                            } else {
-                                // Fallback: reveal the temporary file in Finder
-                                NSWorkspace.shared.activateFileViewerSelecting([zipTempURL])
-                            }
+                    // Create ZIP in a temporary location while holding access to selected resources
+                    if let zipTempURL = await fileURLs.accessSecurityScopedResources(accessor: { urls in
+                        await TemporaryFileStorageService.shared.createZip(from: urls)
+                    }) {
+                        if let bookmark = try? Bookmark(url: zipTempURL) {
+                            let newItem = ShelfItem(kind: .file(bookmark: bookmark.data), isTemporary: true)
+                            ShelfStateViewModel.shared.add([newItem])
                         } else {
-                            showErrorAlert(title: "无法创建压缩包", message: "部分文件无法读取。请确认文件仍在原位置且有访问权限后重试。")
+                            // Fallback: reveal the temporary file in Finder
+                            NSWorkspace.shared.activateFileViewerSelecting([zipTempURL])
                         }
-                    } catch {
-                        showErrorAlert(title: "无法创建压缩包", message: error.localizedDescription)
+                    } else {
+                        showErrorAlert(title: "无法创建压缩包", message: "部分文件无法读取。请确认文件仍在原位置且有访问权限后重试。")
                     }
                 }
                 
@@ -679,7 +674,7 @@ final class ShelfItemViewModel: ObservableObject {
             panel.isAccessoryViewDisclosed = true
 
             // Wire up popup to switch filter mode
-            class PopupBinder: NSObject {
+            @MainActor final class PopupBinder: NSObject {
                 weak var popup: NSPopUpButton?
                 weak var chooserDelegate: AppChooserDelegate?
                 weak var panel: NSOpenPanel?
@@ -801,7 +796,7 @@ final class ShelfItemViewModel: ObservableObject {
                     }
                 } catch {
                     print("❌ Failed to remove background: \(error.localizedDescription)")
-                    await showErrorAlert(title: "Background Removal Failed", message: error.localizedDescription)
+                    showErrorAlert(title: "Background Removal Failed", message: error.localizedDescription)
                 }
             }
         }
@@ -831,7 +826,7 @@ final class ShelfItemViewModel: ObservableObject {
                     }
                 } catch {
                     print("❌ Failed to create PDF: \(error.localizedDescription)")
-                    await showErrorAlert(title: "PDF Creation Failed", message: error.localizedDescription)
+                    showErrorAlert(title: "PDF Creation Failed", message: error.localizedDescription)
                 }
             }
         }
@@ -1085,17 +1080,5 @@ final class ShelfItemViewModel: ObservableObject {
             return NSWorkspace.shared.urlForApplication(toOpen: url)
         }
         return nil
-    }
-}
-
-fileprivate extension Sequence {
-    func asyncCompactMap<T>(_ transform: (Element) async -> T?) async -> [T] {
-        var result: [T] = []
-        for element in self {
-            if let transformed = await transform(element) {
-                result.append(transformed)
-            }
-        }
-        return result
     }
 }

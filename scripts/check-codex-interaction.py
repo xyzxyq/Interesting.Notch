@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Check isolated production card lifecycle; --preview [--cord --cord-style donut] shows a local fixture."""
+"""Check the isolated production card lifecycle. Use --preview to show a local fish fixture."""
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -7,57 +8,33 @@ import re
 import subprocess
 import sys
 
-cord_style = None
-if '--cord-style' in sys.argv:
-    index = sys.argv.index('--cord-style')
-    if index + 1 >= len(sys.argv) or sys.argv[index + 1].startswith('--'):
-        raise SystemExit('--cord-style requires classic, donut, orbit, or crystal')
-    cord_style = sys.argv[index + 1]
-
 root = Path(__file__).resolve().parents[1]
 folder = root / 'build/components-20261029'
 folder.mkdir(parents=True, exist_ok=True)
 activity = (Path(sys.argv[sys.argv.index('--activity-source') + 1]) if '--activity-source' in sys.argv else root / 'boringNotch/managers/CodexActivity.swift').read_text()
 activity = activity.replace('private(set) ', '').replace('private ', '').replace('UserDefaults.standard', 'testDefaults')
 # The production lifecycle and views are retained; the fixture never polls or sends answers.
+assert activity.count('guard enabled && !suspended else {') == 1
+assert activity.count('let (data, response) = try await URLSession.shared.data(for: request)') == 1
+activity = activity.replace('http://127.0.0.1:19427/', 'unsupported://fixture/')
 activity = activity.replace('guard enabled && !suspended else {', 'guard false else {')
-activity = activity.replace('let (data, response) = try await URLSession.shared.data(for: request)', 'throw URLError(.unsupportedURL)\n                let (data, response) = try await URLSession.shared.data(for: request)')
-content = (root / 'boringNotch/ContentView.swift').read_text()
-
-def property(name):
-    start = content.index('    private var ' + name + ':')
-    begin = content.index('{', start)
-    depth = 1
-    end = begin + 1
-    while depth:
-        depth += (content[end] == '{') - (content[end] == '}')
-        end += 1
-    return content[start:end].replace('private ', '')
-
-width = content.split('    private var closedPlaybackContent: some View {', 1)[1].split('        return ZStack', 1)[0]
+activity = activity.replace('URLSession.shared.data(for: request)', 'rejectedTestReply(request)')
 slot = (root / 'boringNotch/components/Music/CompactLyricsView.swift').read_text().split('    static let slotWidth:', 1)[1].split('\n', 1)[0]
 fixture = r'''
+import Observation
 import QuartzCore
 
 let suite = "notch-interaction-check-" + UUID().uuidString
 let testDefaults = UserDefaults(suiteName: suite)!
-struct LayoutVM {
-    var effectiveClosedNotchHeight: CGFloat = 32
-    var closedNotchSize = CGSize(width: 200, height: 32)
-    var hideOnClosed = false
-}
 struct LayoutFixture {
-    var vm = LayoutVM()
     var compactLyricsMode = false
     var musicPresented = false
     var focusIdlePresented = false
-    var rocketPresented = true
-    var idleFacePresented = false
-    let cornerRadiusInsets = (closed: (top: CGFloat(6), bottom: CGFloat(14)), opened: 0)
-PROPERTIES
+
     func width() -> CGFloat {
-WIDTH
-        return width
+        NotchPlayback.resolve(hidden: false, focus: focusIdlePresented, media: musicPresented,
+                              lyrics: compactLyricsMode, inlineMusic: false, rocket: true, face: false)
+            .width(notch: 200, gap: 210, side: 20, lyricsSlot: CompactLyricsLayout.slotWidth)
     }
 }
 enum CompactLyricsLayout { static let slotWidth:SLOT }
@@ -67,25 +44,22 @@ final class KeyboardEditorProbe: NSTextView {
     override func hasMarkedText() -> Bool { marked }
     override func keyDown(with event: NSEvent) { received.append(event.keyCode) }
 }
-final class FlippedAnchorView: NSView { override var isFlipped: Bool { true } }
-@MainActor enum CardRevealProbe {
-    static var enabled = false
-    static var values: [CGFloat] = []
-    static func record(_ progress: CGFloat) { if enabled { values.append(progress) } }
+func rejectedTestReply(_ request: URLRequest) async throws -> (Data, URLResponse) {
+    if request.value(forHTTPHeaderField: "X-Notch-Token") == "fixture-queue" {
+        let data = Data(#"{"accepted":true,"queued":true}"#.utf8)
+        return (data, HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+    throw URLError(.unsupportedURL)
 }
-struct DropFixture: View {
-    @State private var surface: CGFloat = 0
-    @ObservedObject var activity: CodexActivity
+final class FlippedAnchorView: NSView { override var isFlipped: Bool { true } }
+struct FishFixture: View {
+    let activity: CodexActivity
     var body: some View {
-        NotchShape(liquid: surface).fill(.black).frame(width: 260, height: 32)
+        NotchShape().fill(.black).frame(width: 260, height: 32)
             .overlay(alignment: .bottom) {
-                if activity.reminderStyle == .pullCord {
-                    CodexPullCordButton(waiting: activity.waiting, count: activity.previewCount,
-                        isOpen: activity.cardPresented, style: activity.pullCordStyle,
-                        waitingSince: activity.fishWaitingSince, action: activity.showRequests).offset(y: 82)
-                } else {
-                    CodexDropButton(waiting: activity.waiting, count: activity.previewCount, action: activity.showRequests, surface: $surface).offset(y: 82)
-                }
+                CodexPullCordButton(waiting: activity.waiting, count: activity.previewCount,
+                    isOpen: activity.cardPresented || activity.cardAnimating,
+                    waitingSince: activity.fishWaitingSince, prepare: activity.prepareRequests, action: activity.showRequests).offset(y: 82)
             }.frame(width: 420, height: 160, alignment: .top)
     }
 }
@@ -96,18 +70,6 @@ struct DropFixture: View {
         let visualPreview = CommandLine.arguments.contains("--preview") || CommandLine.arguments.contains("--profile")
         NSApp.setActivationPolicy(visualPreview ? .accessory : .regular)
         NSApp.finishLaunching()
-        for (progress, scale) in [(CGFloat(0), CGFloat(1)), (1, 1), (1, 1.7)] {
-            let renderer = ImageRenderer(content: CodexLiquidDrop(progress: progress, reduced: true, volumeScale: scale))
-            renderer.scale = 2
-            guard let image = renderer.cgImage else { fatalError("Missing waterdrop render") }
-            let bitmap = NSBitmapImageRep(cgImage: image)
-            for y in 0..<bitmap.pixelsHigh {
-                for x in 0..<bitmap.pixelsWide where progress == 0 || x == 0 || x == bitmap.pixelsWide - 1 || y == bitmap.pixelsHigh - 1 {
-                    assert(bitmap.colorAt(x: x, y: y)!.alphaComponent < 0.01,
-                           "Hidden drop or maximum-volume shadow leaks at the canvas boundary")
-                }
-            }
-        }
         assert(CodexQuestion.validAnswer(String(repeating: "答", count: 4000)))
         assert(!CodexQuestion.validAnswer("   "))
         assert(!CodexQuestion.validAnswer(String(repeating: "👨‍👩‍👧‍👦", count: 1000)), "Client must use the bridge's Unicode-scalar limit")
@@ -143,7 +105,7 @@ struct DropFixture: View {
         activity.preview = "waiting"
         activity.tasks = []
         let screen = NSScreen.main!.frame
-        let anchor = CGPoint(x: screen.midX, y: screen.maxY - 10 - 32 - 67)
+        let anchor = CGPoint(x: screen.midX, y: screen.maxY - 42)
         func advance(_ seconds: Double) {
             let end = Date(timeIntervalSinceNow: seconds)
             while Date() < end {
@@ -153,45 +115,38 @@ struct DropFixture: View {
                 RunLoop.main.run(until: min(end, Date(timeIntervalSinceNow: 0.001)))
             }
         }
-        // This style belongs only to the UUID-scoped fixture defaults, never the running app.
-        if CommandLine.arguments.contains("--preview") || CommandLine.arguments.contains("--profile") {
-            if CommandLine.arguments.contains("--cord") || CommandLine.arguments.contains("--cord-style") {
-                activity.reminderStyle = .pullCord
-            }
-            if let index = CommandLine.arguments.firstIndex(of: "--cord-style") {
-                guard index + 1 < CommandLine.arguments.count,
-                      let style = CodexPullCordStyle(rawValue: CommandLine.arguments[index + 1]) else {
-                    fatalError("--cord-style requires classic, donut, orbit, or crystal")
-                }
-                activity.pullCordStyle = style
-            }
+        func snapshot(_ name: String) {
+            guard let folder = ProcessInfo.processInfo.environment["NOTCH_FIXTURE_SNAPSHOTS"],
+                  let host = activity.window?.contentView,
+                  let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: folder).appending(path: "\(name).png"))
         }
         func reminderAnchor(_ panel: NSPanel) -> CGPoint {
-            let identifier = activity.reminderStyle == .pullCord ? "codex-cord-anchor" : "codex-drop-anchor"
+            let identifier = "codex-cord-anchor"
             func find(_ view: NSView) -> NSView? {
                 if view.identifier?.rawValue == identifier { return view }
                 return view.subviews.lazy.compactMap { find($0) }.first
             }
             panel.contentView!.layoutSubtreeIfNeeded()
             guard let view = find(panel.contentView!) else { fatalError("Missing mounted reminder anchor") }
-            return activity.reminderStyle == .pullCord ? CodexPullCordButton.topAnchor(view: view)
-                : CodexDropButton.bottomAnchor(view: view, count: activity.previewCount)
+            return CodexPullCordButton.topAnchor(view: view)
         }
         if CommandLine.arguments.contains("--preview") {
-            let drop = NSPanel(contentRect: CGRect(x: screen.midX - 210, y: screen.maxY - 170, width: 420, height: 160),
+            let fish = NSPanel(contentRect: CGRect(x: screen.midX - 210, y: screen.maxY - 170, width: 420, height: 160),
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-            drop.title = "Notch · \(activity.reminderStyle.title)预览"
-            drop.isOpaque = false; drop.backgroundColor = .clear; drop.hasShadow = false
-            drop.level = .mainMenu + 3; drop.isReleasedWhenClosed = false
-            drop.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            drop.contentView = NSHostingView(rootView: DropFixture(activity: activity))
-            drop.orderFront(nil)
-            let attachedAnchor = reminderAnchor(drop)
+            fish.title = "Notch · 上鱼了"
+            fish.isOpaque = false; fish.backgroundColor = .clear; fish.hasShadow = false
+            fish.level = .mainMenu + 3; fish.isReleasedWhenClosed = false
+            fish.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            fish.contentView = NSHostingView(rootView: FishFixture(activity: activity))
+            fish.orderFront(nil)
+            let attachedAnchor = reminderAnchor(fish)
             activity.showRequests(anchor: attachedAnchor)
             // Keep visual inspection stable across tool focus changes; normal tests retain production dismissal.
             (activity.window as? CodexRequestPanel)?.onCancel = nil
-            let geometry: [String: Double] = ["dropBottom": attachedAnchor.y, "reminderAnchor": attachedAnchor.y,
-                "cardTop": activity.window!.frame.maxY - CodexCardReveal.panelInset - activity.panelTopInset]
+            let geometry: [String: Double] = ["reminderAnchor": attachedAnchor.y,
+                "cardTop": activity.window!.frame.maxY - CodexRequests.panelInset]
             try! JSONSerialization.data(withJSONObject: geometry).write(to: URL(fileURLWithPath: "/tmp/notch-attachment-geometry.json"))
             if CommandLine.arguments.contains("--handoff-preview") {
                 advance(0.04)
@@ -215,7 +170,7 @@ struct DropFixture: View {
                     }
                 }
             }
-            withExtendedLifetime(drop) { NSApp.run() }
+            withExtendedLifetime(fish) { NSApp.run() }
             testDefaults.removePersistentDomain(forName: suite)
             return
         }
@@ -224,32 +179,17 @@ struct DropFixture: View {
         anchorPanel.isReleasedWhenClosed = false
         let container = NSView(frame: CGRect(x: 0, y: 0, width: 200, height: 200))
         anchorPanel.contentView = container
-        for view in [NSView(frame: CGRect(x: 30, y: 40, width: 64, height: 82)),
-                     FlippedAnchorView(frame: CGRect(x: 30, y: 40, width: 64, height: 82))] {
-            container.addSubview(view)
-            let bottom = CodexDropButton.bottomAnchor(view: view, count: 1)
-            assert(abs(bottom.y - 255) < 0.5 && abs(bottom.x - 262) < 0.5,
-                   "Flipped and unflipped mounted anchors must share the same screen bottom")
-            assert(CodexDropButton.bottomAnchor(view: view, count: 4).y < bottom.y,
-                   "A larger multi-request drop must move the card down")
-            view.removeFromSuperview()
-        }
+        activity.prepareRequests()
+        guard let prepared = activity.window else { fatalError("Missing warm panel") }
+        assert(!prepared.isVisible && !activity.cardPresented && !activity.cardAnimating)
+        activity.prepareRequests()
+        assert(activity.window === prepared && !prepared.isVisible, "Hovering must not duplicate, activate or reveal the card")
         for opening in ["initial", "cached"] {
-            CardRevealProbe.values.removeAll(keepingCapacity: true)
-            CardRevealProbe.enabled = true
             activity.showRequests(anchor: anchor)
-            advance(CodexCardReveal.duration + 0.15)
-            let values = CardRevealProbe.values
-            assert(values.contains { $0 > 0.75 && $0 < 0.999 }
-                   && values.contains { $0 > 0.35 && $0 < 0.65 }
-                   && values.contains { $0 > 0.001 && $0 < 0.25 }
-                   && values.contains { $0 == 0 },
-                   "\(opening) open must render early, middle and late reveal progress, not only the final state")
-            let settledCount = values.count
-            advance(0.12)
-            assert(CardRevealProbe.values.count == settledCount,
-                   "\(opening) card reveal kept redrawing after settling")
-            CardRevealProbe.enabled = false
+            advance(CodexGenieTransition.duration + 0.15)
+            snapshot(opening)
+            assert(activity.cardPresented && !activity.cardAnimating && activity.genie.overlay == nil)
+            assert(activity.window?.contentView?.alphaValue == 1)
             activity.closeRequests()
             advance(0.5)
         }
@@ -257,28 +197,29 @@ struct DropFixture: View {
         advance(0.06)
         assert(activity.window!.animationBehavior == .none,
                "AppKit window ordering must not obscure the custom card reveal")
-        assert(abs(activity.window!.frame.maxY - CodexCardReveal.panelInset - (anchor.y - 6)) < 0.5,
-               "Card must attach six points below the droplet bottom")
+        assert(abs(activity.window!.frame.maxY - CodexRequests.panelInset - (anchor.y - 48)) < 0.5,
+               "The card must attach to the top of the fish line")
         activity.closeRequests() // Escape/close during the reveal must work.
         advance(0.5)
-        assert(activity.window?.isVisible == false && !activity.panelReady)
+        assert(activity.window?.isVisible == false && !activity.cardPresented)
         activity.showRequests(anchor: anchor)
         advance(0.07)
         activity.closeRequests()
         advance(0.03)
         activity.showRequests(anchor: anchor) // Reopen while the previous close is in flight.
         advance(0.6)
-        assert(activity.window?.isVisible == true && activity.panelReady && activity.windowDissolve == 0)
+        assert(activity.window?.isVisible == true && activity.cardPresented)
         activity.closeRequests()
         advance(0.5)
         activity.showRequests(anchor: anchor)
         activity.closeRequests() // Close before the delayed reveal begins.
         activity.showRequests(anchor: anchor)
         advance(0.5)
-        assert(activity.windowReveal == 0 && activity.panelReady, "Immediate reopen retained the hidden reveal mask")
+        assert(activity.cardPresented && !activity.cardAnimating && activity.window?.alphaValue == 1,
+               "Immediate reopen retained a hidden snapshot")
         activity.clearRequests()
         advance(0.5)
-        assert(activity.window == nil && !activity.waiting, "Ignore must release the card and hide its droplet")
+        assert(activity.window == nil && !activity.waiting, "Ignore must release the card and hide its fish")
         func key(_ code: UInt16, _ chars: String = "", modifiers: NSEvent.ModifierFlags = [], repeatKey: Bool = false) -> NSEvent {
             NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: activity.window?.windowNumber ?? 0,
@@ -315,13 +256,13 @@ struct DropFixture: View {
         assert(draft.selection == 1 && draft.text == "第二项" && draft.confirmation(editing: false) == .submit)
         assert(!draft.select(9, options: ["第一项"]) && draft.selection == 1, "Out-of-range option must not change the answer")
         assert(!draft.select(1, options: ["第一项", "第二项", "其他"]))
-        assert(draft.selection == nil && draft.text.isEmpty && draft.confirmation(editing: false) == .edit,
-               "Selecting the same option again must clear it and allow Enter to begin custom input")
+        assert(draft.selection == nil && draft.text == "自由回答 123" && draft.confirmation(editing: false) == .edit,
+               "Selecting the same option again must restore custom text and allow Enter to begin custom input")
         assert(!draft.select(1, options: ["第一项", "第二项"], toggle: false))
         assert(!draft.select(1, options: ["第一项", "第二项"], toggle: false) && draft.selection == 1,
                "Arrow navigation must retain its selected option")
         assert(draft.select(2, options: ["第一项", "第二项", "其他"]))
-        assert(draft.text.isEmpty && draft.selection == nil)
+        assert(draft.text == "自由回答 123" && draft.selection == nil)
         draft.text = " \n "
         assert(draft.confirmation(editing: true) == .cancelEditing)
 
@@ -333,11 +274,13 @@ struct DropFixture: View {
         activity.showRequests(anchor: anchor)
         advance(0.65)
         var panel = activity.window as! CodexRequestPanel
-        assert(panel.isKeyWindow && activity.panelReady, "Key=\(panel.isKeyWindow) ready=\(activity.panelReady) active=\(NSApp.isActive) visible=\(panel.isVisible) dissolve=\(activity.windowDissolve)")
+        assert(panel.isKeyWindow && activity.cardPresented && !activity.cardAnimating,
+               "Key=\(panel.isKeyWindow) active=\(NSApp.isActive) visible=\(panel.isVisible)")
         assert(activity.editingRequestID == nil, "Opening must start in option-browsing mode")
         assert(!(panel.firstResponder is NSTextView), "Normal opening must focus the card, not an automatic field editor")
         let firstPreview = activity.keyboardRequest!
         panel.sendEvent(key(19, "2"))
+        advance(0.2); snapshot("selected")
         assert(activity.answerDrafts[firstPreview.identity]?.selection == 1, "Normal opening must accept digits without test-only focus resets")
         activity.closeRequests(); advance(0.5)
         activity.showRequests(anchor: anchor); advance(0.65)
@@ -361,11 +304,12 @@ struct DropFixture: View {
         activity.showRequests(anchor: anchor)
         advance(0.65)
         panel = activity.window as! CodexRequestPanel
+        snapshot("multi")
         panel.sendEvent(key(51, "", modifiers: [.command]))
         assert(activity.previewCount == 1 && activity.waiting, "Ignore-current must retain remaining reminders")
         panel.sendEvent(key(53))
         advance(0.5)
-        assert(activity.waiting && !panel.isVisible, "Close must retain the droplet")
+        assert(activity.waiting && !panel.isVisible, "Close must retain the fish")
         activity.showRequests(anchor: anchor)
         advance(0.65)
 
@@ -399,7 +343,7 @@ struct DropFixture: View {
         activity.endAnswerEditing(); editor.removeFromSuperview()
         panel.sendEvent(key(51, "", modifiers: [.command, .shift]))
         advance(0.5)
-        assert(!activity.waiting && !panel.isVisible, "Ignore-all must hide both card and droplet")
+        assert(!activity.waiting && !panel.isVisible, "Ignore-all must hide both card and fish")
         // New offscreen rows have not mounted: commands must not depend on a LazyVStack subscriber.
         activity.preview = "waiting"; activity.previewCount = 30
         activity.showRequests(anchor: anchor); advance(0.65)
@@ -436,16 +380,31 @@ struct DropFixture: View {
         guard let optionEditor = panel.firstResponder as? NSTextView else { fatalError("Unselected option question must enter custom input on Enter") }
         assert(activity.editingRequestID == optionTask.identity && activity.submitting.isEmpty)
         optionEditor.insertText("自定义 123", replacementRange: NSRange(location: NSNotFound, length: 0)); advance(0.05)
+        snapshot("typing")
+        final class Invalidation: @unchecked Sendable { var occurred = false }
+        let invalidation = Invalidation()
+        withObservationTracking {
+            _ = (activity.running, activity.waiting, activity.rocketVisible)
+        } onChange: { invalidation.occurred = true }
         assert(activity.answerDrafts[optionTask.identity]?.text == "自定义 123" && activity.answerDrafts[optionTask.identity]?.selection == nil)
         activity.selectOption(1, for: optionTask); advance(0.05)
-        assert(activity.editingRequestID == nil && activity.answerDrafts[optionTask.identity]?.selection == 1)
+        assert(activity.editingRequestID == nil && activity.answerDrafts[optionTask.identity]?.selection == 1,
+               "Editing event overwrote the option: \(String(describing: activity.editingRequestID)) / \(String(describing: activity.answerDrafts[optionTask.identity]))")
         activity.beginAnswerEditing(optionTask); advance(0.05)
         guard let changedEditor = panel.firstResponder as? NSTextView else { fatalError("Selecting an option must not prevent returning to the input field") }
         changedEditor.insertText("修改后的自定义 456", replacementRange: NSRange(location: 0, length: changedEditor.string.utf16.count)); advance(0.05)
         assert(activity.answerDrafts[optionTask.identity]?.text == "修改后的自定义 456" && activity.answerDrafts[optionTask.identity]?.selection == nil,
                "Native editing after an option choice must update the shared draft and clear selection")
         panel.sendEvent(key(36, "\r"))
+        assert(!invalidation.occurred, "Draft edits must not invalidate the notch observers")
         assert(activity.submitting.contains(optionTask.identity), "Enter must submit the edited custom option answer")
+        advance(0.12)
+        assert(activity.submitting.isEmpty && activity.replyErrors[optionTask.identity] != nil)
+        assert(activity.answerDrafts[optionTask.identity]?.text == "修改后的自定义 456", "Failure must preserve the answer")
+        snapshot("failed")
+        activity.sendAnswer(for: optionTask)
+        assert(activity.replyErrors[optionTask.identity] == nil && activity.submitting.contains(optionTask.identity))
+        advance(0.08)
         activity.clearRequests(); advance(0.5)
         activity.reconcileRequests([]); activity.tasks = []
 
@@ -457,6 +416,7 @@ struct DropFixture: View {
         panel = activity.window as! CodexRequestPanel
         panel.sendEvent(key(36, "\r"))
         advance(0.05)
+        snapshot("empty-text")
         guard let textEditor = panel.firstResponder as? NSTextView else { fatalError("First Enter did not focus the free-text answer") }
         assert(activity.submitting.isEmpty, "First Enter must not submit an empty answer")
         textEditor.insertText(" \n ", replacementRange: NSRange(location: NSNotFound, length: 0)); advance(0.05)
@@ -480,37 +440,70 @@ struct DropFixture: View {
         panel.sendEvent(key(36, "\r", repeatKey: true))
         assert(activity.submitting == [freeText.identity], "Repeat must not add another submission")
         activity.clearRequests(); advance(0.5)
+        activity.reconcileRequests([]); activity.tasks = []
+        let longTask = CodexTask(id: "44444444-4444-4444-8444-444444444444", title: "Long fixture", state: "waiting", detail: nil,
+            model: "gpt-5.5", serviceTier: "priority", pendingQuestionIds: ["long"],
+            questions: [CodexQuestion(id: "long", title: "项目里有多条需要确认的记录。你希望先查看哪一组？",
+                options: (1...20).map { "第 \($0) 组，包含跨日记录和较长的说明，试试看是否可以完整显示并保留底部输入框。" })], requestId: "long")
+        let approval = CodexTask(id: "55555555-5555-4555-8555-555555555555", title: "Approval fixture", state: "waiting", detail: nil,
+            pendingQuestionIds: ["open"], questions: [CodexQuestion(id: "open", title: "允许打开项目文件夹吗？", options: [], replyable: false)], requestId: "open")
+        activity.tasks = [longTask, approval]
+        activity.showRequests(anchor: anchor); advance(0.55)
+        panel = activity.window as! CodexRequestPanel
+        panel.sendEvent(key(126, "")); advance(0.2)
+        assert(activity.answerDrafts[longTask.identity]?.selection == 19)
+        func scrollView(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, scroll.documentView?.bounds.height ?? 0 > 600 { return scroll }
+            return view.subviews.lazy.compactMap(scrollView).first
+        }
+        assert((scrollView(panel.contentView!)?.documentVisibleRect.origin.y ?? 0) > 0, "Selected row stayed offscreen")
+        snapshot("long")
+        panel.sendEvent(key(30, "]", modifiers: .control)); advance(0.15)
+        assert(activity.keyboardRequest?.identity == approval.identity && activity.editingRequestID == nil)
+        panel.sendEvent(key(36, "\r"))
+        assert(activity.submitting.isEmpty && activity.editingRequestID == nil)
+        snapshot("approval")
+        activity.localReadOnly = true
+        assert(!activity.canSend && activity.handleShortcut(.confirm))
+        assert(activity.submitting.isEmpty && activity.editingRequestID == nil)
+        advance(0.08)
+        snapshot("local")
+        activity.localReadOnly = false
+        panel.sendEvent(key(33, "[", modifiers: .control)); advance(0.15)
+        assert(activity.keyboardRequest?.identity == longTask.identity && activity.answerDrafts[longTask.identity]?.selection == 19)
+        activity.reconcileRequests([freeText]); activity.tasks = [freeText]; advance(0.1)
+        activity.tasks = [approval, freeText]; advance(0.1)
+        assert(activity.keyboardRequestID == freeText.identity, "An inserted request stole the current target")
+        activity.beginAnswerEditing(freeText); advance(0.1)
+        activity.setAnswerText("保留这段话", for: freeText)
+        activity.connected = false; activity.tasks = []; advance(0.15)
+        snapshot("offline")
+        activity.sendAnswer(for: freeText)
+        assert(activity.submitting.isEmpty && activity.answerDrafts[freeText.identity]?.text == "保留这段话")
+        activity.replyToken = nil
+        activity.reconcileRequests([freeText]); activity.tasks = [freeText]; activity.connected = true
+        activity.sendAnswer(for: freeText)
+        assert(!activity.canSend && activity.submitting.isEmpty, "A missing token must not allow a reply")
+        activity.replyToken = "fixture-queue"
+        activity.localQueue = true
+        activity.sendAnswer(for: freeText)
+        advance(0.12)
+        assert(activity.queued == [freeText.identity] && activity.submitting == [freeText.identity])
+        snapshot("queued")
+        activity.sendAnswer(for: freeText)
+        advance(1.3)
+        assert(activity.pending.isEmpty && activity.queued.isEmpty && activity.submitting.isEmpty)
+        assert(!activity.cardPresented && activity.answerDrafts[freeText.identity] == nil)
+        activity.localQueue = false
+        activity.replyToken = "fixture-no-network"
+        activity.reconcileRequests([]); activity.tasks = []; advance(0.5)
+        print("PASS: queue receipt, duplicate suppression and card dismissal")
+        print("PASS: long lists, per-request drafts, stable selection, review-only requests, disconnect and token gating")
         print("PASS: normal/reopened/restored focus, offscreen commands, option-to-custom editing, Enter focus/submit, IME protection, repeats and scoped ignore")
 
-        // Keep the established droplet suite above unchanged; exercise the optional style separately.
-        assert(activity.reminderStyle == .droplet && testDefaults.object(forKey: "codexReminderStyle") == nil,
-               "A missing style preference must preserve the existing droplet")
-        testDefaults.set("future-unknown-style", forKey: "codexReminderStyle")
-        let unknownStyle = CodexActivity()
-        unknownStyle.motionObservation?.cancel(); unknownStyle.motionObservation = nil
-        assert(unknownStyle.reminderStyle == .droplet, "An unknown persisted style must fall back to the droplet")
-        testDefaults.removeObject(forKey: "codexReminderStyle")
-        activity.reminderStyle = .pullCord
-        assert(testDefaults.string(forKey: "codexReminderStyle") == "pullCord")
-        let reloadedStyle = CodexActivity()
-        reloadedStyle.motionObservation?.cancel(); reloadedStyle.motionObservation = nil
-        assert(reloadedStyle.reminderStyle == .pullCord, "The selected reminder style must survive relaunch")
-        assert(activity.pullCordStyle == .classic && testDefaults.object(forKey: "codexPullCordStyle") == nil,
-               "A missing cord appearance preference must preserve the classic switch")
-        testDefaults.set("future-unknown-cord-style", forKey: "codexPullCordStyle")
-        let unknownCordStyle = CodexActivity()
-        unknownCordStyle.motionObservation?.cancel(); unknownCordStyle.motionObservation = nil
-        assert(unknownCordStyle.pullCordStyle == .classic, "An unknown persisted cord appearance must fall back to classic")
-        testDefaults.removeObject(forKey: "codexPullCordStyle")
-        let cordStyles = CodexPullCordStyle.allCases.filter { $0 != .classic } + [.classic]
-        for style in cordStyles {
-            activity.pullCordStyle = style
-            assert(testDefaults.string(forKey: "codexPullCordStyle") == style.rawValue)
-            let reloadedCordStyle = CodexActivity()
-            reloadedCordStyle.motionObservation?.cancel(); reloadedCordStyle.motionObservation = nil
-            assert(reloadedCordStyle.pullCordStyle == style, "The selected cord appearance must survive relaunch")
-        }
-        activity.pullCordStyle = .classic
+        // Preferences from previous releases must not affect the fish anchor or Genie transition.
+        testDefaults.set("droplet", forKey: "codexReminderStyle")
+        testDefaults.set("donut", forKey: "codexPullCordStyle")
         for view in [NSView(frame: CGRect(x: 30, y: 40, width: 64, height: 82)),
                      FlippedAnchorView(frame: CGRect(x: 30, y: 40, width: 64, height: 82))] {
             container.addSubview(view)
@@ -568,7 +561,7 @@ struct DropFixture: View {
         }
         func assertCordSettled(_ visible: Bool, _ message: String) {
             assert((activity.window?.isVisible ?? false) == visible && activity.cardPresented == visible,
-                   "\(message): window=\(activity.window?.isVisible ?? false), presented=\(activity.cardPresented), dissolve=\(activity.windowDissolve), appActive=\(NSApp.isActive)")
+                   "\(message): window=\(activity.window?.isVisible ?? false), presented=\(activity.cardPresented), appActive=\(NSApp.isActive)")
             assert(!activity.genie.isAnimating && !activity.cardAnimating, "\(message): transition overlay survived completion")
             assert(activity.genie.overlay == nil && activity.genie.completionWork == nil && activity.genie.handoffWork == nil,
                    "\(message): transient overlay, handoff boundary or completion callback survived cleanup")
@@ -577,16 +570,16 @@ struct DropFixture: View {
                 assert(window.alphaValue == 1 && window.contentView?.alphaValue == 1,
                        "\(message): snapshot transition did not restore the live window/host")
             }
-            if visible { assert(activity.panelReady && activity.windowDissolve == 0, "\(message): live controls remained gated") }
+            if visible { assert(activity.cardPresented && !activity.cardAnimating) }
         }
         activity.showRequests(anchor: cordAnchor)
         advance(0.04)
         diagnoseCordHandoff("open-40ms")
         var cordPanel = activity.window as! CodexRequestPanel
-        assert(activity.presentedStyle == .pullCord && activity.panelTopInset == 64)
-        assert(abs(cordPanel.frame.height - 600) < 0.5)
-        assert(abs(cordPanel.frame.maxY - CodexCardReveal.panelInset - activity.panelTopInset - (cordAnchor.y - 80)) < 0.5,
-               "The cord and visible card must retain a separate hit area: frame=\(cordPanel.frame), cordAnchor=\(cordAnchor), screen=\(screen), visibleFrame=\(NSScreen.main!.visibleFrame), windowScreen=\(String(describing: cordPanel.screen?.frame)), panelInset=\(CodexCardReveal.panelInset), topInset=\(activity.panelTopInset), expectedWindowTop=\(cordAnchor.y + CodexCardReveal.panelInset + activity.panelTopInset - 80), actualCardTop=\(cordPanel.frame.maxY - CodexCardReveal.panelInset - activity.panelTopInset), expectedCardTop=\(cordAnchor.y - 80)")
+        assert(CodexRequests.panelInset == 48 && CodexPullCordArtwork.openFishTail <= CodexRequests.panelInset - 8)
+        assert(abs(cordPanel.frame.height - 536) < 0.5)
+        assert(abs(cordPanel.frame.maxY - CodexRequests.panelInset - (cordAnchor.y - 48)) < 0.5,
+               "The card must attach 48 points below the fish anchor: \(cordPanel.frame), \(cordAnchor)")
         if supportsGenie {
             assert(activity.genie.isAnimating && activity.cardAnimating, "Cord opening skipped its snapshot deformation")
         }
@@ -606,17 +599,6 @@ struct DropFixture: View {
         }
         diagnoseCordHandoff("open-settled")
         assertCordSettled(true, "Cord opening did not settle")
-        let originalCordFrame = cordPanel.frame
-        for style in cordStyles {
-            activity.pullCordStyle = style
-            advance(0.02)
-            assertCordSettled(true, "Changing cord appearance dismissed or animated an open card")
-            assert(activity.window === cordPanel && cordPanel.frame == originalCordFrame,
-                   "Changing cord appearance must preserve the open panel and its position")
-            assert(activity.answerDrafts[cordRequest.identity]?.selection == 0,
-                   "Changing cord appearance must preserve the selected answer")
-        }
-        activity.pullCordStyle = .classic
         activity.closeRequests()
         if supportsGenie {
             let closeStartedAt = activity.genie.startedAt
@@ -641,9 +623,22 @@ struct DropFixture: View {
         advance(cordSettle)
         assertCordSettled(false, "Closing before the first animation frame left an invisible or stale panel")
         activity.showRequests(anchor: cordAnchor)
-        advance(0.09)
-        activity.closeRequests(); advance(0.04)
+        advance(0.14)
+        let originalOverlay = activity.genie.overlay
+        activity.closeRequests()
+        if supportsGenie {
+            let frames = activity.genie.phases
+            assert(originalOverlay === activity.genie.overlay && frames.count > 3 && frames.first! > 0,
+                   "Reverse the current card without taking a second snapshot")
+            assert(frames[1] >= frames[0] && frames.last! < 0.00001, "Brake the opening velocity before shrinking")
+        }
+        advance(0.065)
         activity.showRequests(anchor: cordAnchor)
+        if supportsGenie {
+            let frames = activity.genie.phases
+            assert(originalOverlay === activity.genie.overlay && frames.count > 3)
+            assert(frames[1] <= frames[0] && frames.last! > 0.99999, "Brake the closing velocity before reopening")
+        }
         advance(cordSettle)
         assertCordSettled(true, "Rapid open/close/open allowed an old completion to hide the new card")
         activity.closeRequests(); advance(cordSettle)
@@ -664,12 +659,12 @@ struct DropFixture: View {
             assert(activity.genie.isAnimating && activity.automaticCordDismiss)
             let closeStartedAt = activity.genie.startedAt
             let closeDuration = activity.genie.runningDuration
-            assert(abs(closeDuration - 0.7096) < 0.0001)
+            assert(abs(closeDuration - 0.25) < 0.0001)
             advance(max(0, closeStartedAt + 0.20 - CACurrentMediaTime()))
             let phase = activity.genie.progress(at: CACurrentMediaTime())
             assert(phase < CodexGenieGeometry.handoffPhase && activity.window?.contentView?.alphaValue == 0,
                    "Last-item resolution must deform the card promptly, without the long opening fade")
-            print("LAST_REQUEST_CLOSE setup_ms=\((closeStartedAt - resolvedAt) * 1000) material_ms=120 total_ms=\(closeDuration * 1000)")
+            print("LAST_REQUEST_CLOSE setup_ms=\((closeStartedAt - resolvedAt) * 1000) material_ms=\(CodexGenieGeometry.closingMaterialDuration * 1000) total_ms=\(closeDuration * 1000)")
         }
         advance(cordSettle)
         assertCordSettled(false, "Resolving the last request left the panel visible")
@@ -689,7 +684,7 @@ struct DropFixture: View {
         activity.preview = "running"; advance(0.05)
         activity.suspended = true
         activity.updatePolling() // Production pause clears requests, preview and finally connected.
-        assert(!activity.waiting && !activity.connected && !activity.cardPresented && activity.windowDissolve == 1,
+        assert(!activity.waiting && !activity.connected && !activity.cardPresented,
                "Pause/disconnect reversed automatic dismissal despite having no pending request")
         advance(cordSettle)
         assertCordSettled(false, "Pause/disconnect reopened an empty card during automatic dismissal")
@@ -702,7 +697,7 @@ struct DropFixture: View {
         let normalResignPredicate = cordPanel.keepOpenOnResign
         cordPanel.keepOpenOnResign = { true }
         cordPanel.resignKey()
-        assert(activity.cardPresented && activity.windowDissolve == 0,
+        assert(activity.cardPresented,
                "Resigning to the reminder closed the card before its toggle action")
         activity.showRequests(anchor: cordAnchor)
         advance(cordSettle)
@@ -716,148 +711,127 @@ struct DropFixture: View {
         cordPanel.sendEvent(key(53, "\u{1b}")); advance(cordSettle)
         assertCordSettled(false, "Escape during cord expansion failed to close")
 
-        activity.showRequests(anchor: cordAnchor); advance(0.07)
-        activity.reminderStyle = .droplet
-        assert(activity.presentedStyle == .pullCord && activity.panelTopInset == 64,
-               "Changing preference changed geometry underneath the closing cord snapshot")
-        activity.showRequests(anchor: anchor); advance(CodexCardReveal.duration + 0.25)
-        assert(activity.presentedStyle == .droplet && activity.panelTopInset == 0)
-        assert(abs(cordPanel.frame.height - 536) < 0.5
-               && abs(cordPanel.frame.maxY - CodexCardReveal.panelInset - (anchor.y - 6)) < 0.5,
-               "Returning to droplets retained the cord's panel height or attachment gap")
-        assertCordSettled(true, "Changing style left an old genie completion or hidden host")
-        assert(testDefaults.string(forKey: "codexReminderStyle") == "droplet")
         activity.clearRequests(); advance(0.5)
-        for style in [CodexReminderStyle.droplet, .pullCord] {
-            weak var releasedPanel: NSPanel?
-            weak var releasedTree: NSView?
-            // This fixture pumps events manually instead of NSApplication.run(). Drain its
-            // AppKit autoreleases and release the test's own panel before asserting deinit.
-            autoreleasepool {
-                activity.reminderStyle = style
-                activity.preview = nil; activity.connected = true; activity.tasks = [optionTask]
-                activity.reconcileRequests([optionTask])
-                activity.showRequests(anchor: anchor); advance(cordSettle)
-                activity.selectOption(0, for: optionTask)
-                let cachedPanel = activity.window!
-                releasedPanel = cachedPanel
-                releasedTree = cachedPanel.contentView
-                activity.closeRequests(); advance(cordSettle)
-                assert(activity.window === cachedPanel && releasedTree != nil,
-                       "Unresolved hidden requests must keep their reusable panel")
-                assert(activity.answerDrafts[optionTask.identity]?.selection == 0,
-                       "Hiding must retain the selected answer")
-                activity.connected = false; activity.tasks = []
-                assert(activity.window === cachedPanel && releasedTree != nil,
-                       "Disconnect cannot confirm resolution or discard the cached panel")
-                activity.connected = true
-                assert(activity.window == nil,
-                       "\(style): hidden confirmed resolution must clear activity's panel ownership")
-                assert(cachedPanel.contentView == nil,
-                       "\(style): the released panel must detach its hosting tree")
-                assert(activity.answerDrafts[optionTask.identity]?.selection == 0,
-                       "View release must not itself clear answer data")
-                activity.reconcileRequests([])
-            }
-            advance(0.05)
-            assert(releasedPanel == nil,
-                   "\(style): resolved panel must deallocate after AppKit autoreleases drain")
-            assert(releasedTree == nil,
-                   "\(style): resolved hosting tree must deallocate after AppKit autoreleases drain")
+        weak var releasedPanel: NSPanel?
+        weak var releasedTree: NSView?
+        // This fixture pumps events manually instead of NSApplication.run(). Drain its
+        // AppKit autoreleases and release the test's own panel before asserting deinit.
+        autoreleasepool {
+            activity.preview = nil; activity.connected = true; activity.tasks = [optionTask]
+            activity.reconcileRequests([optionTask])
+            activity.showRequests(anchor: anchor); advance(cordSettle)
+            activity.selectOption(0, for: optionTask)
+            let cachedPanel = activity.window!
+            releasedPanel = cachedPanel
+            releasedTree = cachedPanel.contentView
+            activity.closeRequests(); advance(cordSettle)
+            assert(activity.window === cachedPanel && releasedTree != nil,
+                   "Unresolved hidden requests must keep their reusable panel")
+            assert(activity.answerDrafts[optionTask.identity]?.selection == 0,
+                   "Hiding must retain the selected answer")
+            activity.connected = false; activity.tasks = []
+            assert(activity.window === cachedPanel && releasedTree != nil,
+                   "Disconnect cannot confirm resolution or discard the cached panel")
+            activity.connected = true
+            assert(activity.window == nil,
+                   "hidden confirmed resolution must clear activity's panel ownership")
+            assert(cachedPanel.contentView == nil,
+                   "the released panel must detach its hosting tree")
+            assert(activity.answerDrafts[optionTask.identity]?.selection == 0,
+                   "View release must not itself clear answer data")
+            activity.reconcileRequests([])
         }
+        advance(0.05)
+        assert(releasedPanel == nil,
+               "resolved panel must deallocate after AppKit autoreleases drain")
+        assert(releasedTree == nil,
+               "resolved hosting tree must deallocate after AppKit autoreleases drain")
 
-        for style in [CodexReminderStyle.droplet, .pullCord] {
-            for phase in ["opening", "open", "closing"] {
-                activity.energySavingActive = false
-                activity.reminderStyle = style
-                activity.preview = nil; activity.connected = true; activity.tasks = [optionTask]
-                activity.reconcileRequests([optionTask])
-                activity.showRequests(anchor: anchor)
-                advance(phase == "opening" ? 0.04 : cordSettle)
-                activity.selectOption(0, for: optionTask)
-                if phase == "closing" { activity.closeRequests(); advance(0.04) }
-                let drafts = activity.answerDrafts, ignored = activity.readReminders
-                let completion = activity.completionSequence
-                let preference = testDefaults.object(forKey: "codexRocketEnabled") as? Bool
-                let panel = activity.window!
-                activity.energySavingActive = true
-                activity.updatePolling()
-                assert(activity.window == nil && panel.contentView == nil && !panel.isVisible,
-                       "\(style)/\(phase): saving must synchronously release even an in-flight card")
-                assert(!activity.genie.isAnimating && !activity.cardAnimating && !activity.cardPresented
-                       && activity.panelTask == nil && activity.dismissTask == nil && activity.pollTask == nil)
-                assert(activity.tasks == [optionTask] && activity.answerDrafts == drafts && activity.readReminders == ignored,
-                       "Saving must preserve real pending items, input drafts and local ignore history")
-                assert(!activity.connected && activity.replyToken == nil && !activity.waiting && !activity.rocketVisible)
-                activity.showRequests(anchor: anchor)
-                activity.openRequestsFromKeyboard()
-                activity.demonstrate("waiting")
-                activity.submit("must not send", for: optionTask)
-                advance(0.15)
-                assert(activity.window == nil && activity.preview == nil && !activity.submitting.contains(optionTask.identity),
-                       "Card, preview or reply entry point bypassed saving")
-                assert(activity.completionSequence == completion && activity.enabled
-                       && (testDefaults.object(forKey: "codexRocketEnabled") as? Bool) == preference)
-                activity.energySavingActive = false
-                assert(activity.waiting && activity.window == nil, "Restoration must retain reminders without auto-opening")
-                activity.connected = true
-                activity.showRequests(anchor: anchor); advance(0.04)
-                assert(activity.window?.isVisible == true && activity.answerDrafts == drafts)
-                activity.energySavingActive = true; activity.updatePolling()
-            }
+        for phase in ["opening", "open", "closing"] {
+            activity.energySavingActive = false
+            activity.preview = nil; activity.connected = true; activity.tasks = [optionTask]
+            activity.reconcileRequests([optionTask])
+            activity.showRequests(anchor: anchor)
+            advance(phase == "opening" ? 0.04 : cordSettle)
+            activity.selectOption(0, for: optionTask)
+            if phase == "closing" { activity.closeRequests(); advance(0.04) }
+            let drafts = activity.answerDrafts, ignored = activity.readReminders
+            let completion = activity.completionSequence
+            let preference = testDefaults.object(forKey: "codexRocketEnabled") as? Bool
+            let panel = activity.window!
+            activity.energySavingActive = true
+            activity.updatePolling()
+            assert(activity.window == nil && panel.contentView == nil && !panel.isVisible,
+                   "\(phase): saving must synchronously release even an in-flight card")
+            assert(!activity.genie.isAnimating && !activity.cardAnimating && !activity.cardPresented
+                   && activity.panelTask == nil && activity.pollTask == nil)
+            assert(activity.tasks == [optionTask] && activity.answerDrafts == drafts && activity.readReminders == ignored,
+                   "Saving must preserve real pending items, input drafts and local ignore history")
+            assert(!activity.connected && activity.replyToken == nil && !activity.waiting && !activity.rocketVisible)
+            activity.showRequests(anchor: anchor)
+            activity.openRequestsFromKeyboard()
+            activity.demonstrate("waiting")
+            activity.submit("must not send", for: optionTask)
+            advance(0.15)
+            assert(activity.window == nil && activity.preview == nil && !activity.submitting.contains(optionTask.identity),
+                   "Card, preview or reply entry point bypassed saving")
+            assert(activity.completionSequence == completion && activity.enabled
+                   && (testDefaults.object(forKey: "codexRocketEnabled") as? Bool) == preference)
+            activity.energySavingActive = false
+            assert(activity.waiting && activity.window == nil, "Restoration must retain reminders without auto-opening")
+            activity.connected = true
+            activity.showRequests(anchor: anchor); advance(0.04)
+            assert(activity.window?.isVisible == true && activity.answerDrafts == drafts)
+            activity.energySavingActive = true; activity.updatePolling()
         }
         activity.energySavingActive = false
-        for style in [CodexReminderStyle.droplet, .pullCord] {
-            for phase in ["opening", "open", "closing"] {
-                activity.reminderStyle = style
-                activity.preview = nil; activity.connected = true; activity.tasks = [optionTask]
-                activity.reconcileRequests([optionTask])
-                activity.showRequests(anchor: anchor)
-                advance(phase == "opening" ? 0.04 : cordSettle)
-                activity.selectOption(0, for: optionTask)
-                if phase == "closing" { activity.closeRequests(); advance(0.04) }
-                let drafts = activity.answerDrafts, ignored = activity.readReminders
-                let completion = activity.completionSequence
-                let panel = activity.window!
-                testDefaults.set(true, forKey: "immersiveFocusEnabled")
-                advance(0.08)
-                assert(activity.immersiveFocusEnabled && !activity.presentationEnabled,
-                       "The focus preference observer must suppress every Codex presentation")
-                assert(activity.window == nil && panel.contentView == nil && !panel.isVisible,
-                       "\\(style)/\\(phase): focus must release an in-flight reminder immediately")
-                assert(!activity.genie.isAnimating && !activity.cardAnimating && !activity.cardPresented
-                       && activity.panelTask == nil && activity.dismissTask == nil)
-                assert(activity.tasks == [optionTask] && activity.connected
-                       && activity.answerDrafts == drafts && activity.readReminders == ignored,
-                       "Focus must preserve pending requests and drafts without disconnecting the bridge")
-                activity.showRequests(anchor: anchor)
-                activity.openRequestsFromKeyboard()
-                activity.demonstrate("waiting")
-                activity.demonstrate("running")
-                assert(activity.window == nil && activity.preview == nil && !activity.waiting && !activity.rocketVisible)
-                assert(activity.completionSequence == completion && activity.enabled)
-                testDefaults.set(false, forKey: "immersiveFocusEnabled")
-                advance(0.08)
-                assert(!activity.immersiveFocusEnabled && activity.waiting && activity.window == nil,
-                       "Leaving focus restores pending reminders without automatically opening a card")
-                activity.showRequests(anchor: anchor); advance(0.04)
-                assert(activity.window?.isVisible == true && activity.answerDrafts == drafts)
-                activity.hideRequestsImmediately()
-            }
+        for phase in ["opening", "open", "closing"] {
+            activity.preview = nil; activity.connected = true; activity.tasks = [optionTask]
+            activity.reconcileRequests([optionTask])
+            activity.showRequests(anchor: anchor)
+            advance(phase == "opening" ? 0.04 : cordSettle)
+            activity.selectOption(0, for: optionTask)
+            if phase == "closing" { activity.closeRequests(); advance(0.04) }
+            let drafts = activity.answerDrafts, ignored = activity.readReminders
+            let completion = activity.completionSequence
+            let panel = activity.window!
+            testDefaults.set(true, forKey: "immersiveFocusEnabled")
+            advance(0.08)
+            assert(activity.immersiveFocusEnabled && !activity.presentationEnabled,
+                   "The focus preference observer must suppress every Codex presentation")
+            assert(activity.window == nil && panel.contentView == nil && !panel.isVisible,
+                   "\(phase): focus must release an in-flight reminder immediately")
+            assert(!activity.genie.isAnimating && !activity.cardAnimating && !activity.cardPresented
+                   && activity.panelTask == nil)
+            assert(activity.tasks == [optionTask] && activity.connected
+                   && activity.answerDrafts == drafts && activity.readReminders == ignored,
+                   "Focus must preserve pending requests and drafts without disconnecting the bridge")
+            activity.showRequests(anchor: anchor)
+            activity.openRequestsFromKeyboard()
+            activity.demonstrate("waiting")
+            activity.demonstrate("running")
+            assert(activity.window == nil && activity.preview == nil && !activity.waiting && !activity.rocketVisible)
+            assert(activity.completionSequence == completion && activity.enabled)
+            testDefaults.set(false, forKey: "immersiveFocusEnabled")
+            advance(0.08)
+            assert(!activity.immersiveFocusEnabled && activity.waiting && activity.window == nil,
+                   "Leaving focus restores pending reminders without automatically opening a card")
+            activity.showRequests(anchor: anchor); advance(0.04)
+            assert(activity.window?.isVisible == true && activity.answerDrafts == drafts)
+            activity.hideRequestsImmediately()
         }
         testDefaults.removeObject(forKey: "immersiveFocusEnabled")
         print("PASS: focus preference hides rocket/reminders, cancels opening/open/closing cards, preserves pending requests and drafts, and restores manual access")
-        print("PASS: smart saving cancels opening/open/closing droplet and Genie cards, preserves drafts/queue/preferences, blocks shortcuts and preview, and restores manual access")
+        print("PASS: smart saving cancels opening/open/closing Genie cards, preserves drafts/queue/preferences, blocks shortcuts and preview, and restores manual access")
         print("PASS: resolved hidden panels release hosted trees; pending drafts and rapid reopening stay intact")
-        print("PASS: cord/reminder style persistence/fallback, live appearance changes preserve the card and selection, flipped anchors, early keyboard input, snapshot cleanup, rapid reversal, automatic-dismiss recovery, reminder resign-key toggle and switching back to droplets")
+        print("PASS: flipped anchors, early keyboard input, snapshot cleanup, rapid reversal, automatic-dismiss recovery, reminder resign-key toggle")
         activity.previewTask?.cancel()
         testDefaults.removePersistentDomain(forName: suite)
-        print("PASS: reminder reset, submission cleanup, media-independent rocket width, initial/cached reveal interpolation and idle, early close, immediate reopening and ignore hides card/drop")
+        print("PASS: reminder reset, submission cleanup, media-independent rocket width, initial/cached Genie cleanup, early close, immediate reopening and ignore hides card/fish")
     }
 }
 '''
-fixture = fixture.replace('PROPERTIES', '\n'.join(property(p) for p in ['rocketSideWidth', 'musicSideWidth', 'focusSideWidth', 'fuelGap']))
-fixture = fixture.replace('WIDTH', width).replace('SLOT', slot)
+fixture = fixture.replace('SLOT', slot)
 shape = folder / 'NotchShape.swift'
 shape_source = (root / 'boringNotch/components/Notch/NotchShape.swift').read_text().split('// One shared observer set', 1)[0]
 shape_source = re.sub(r'#Preview \{.*?\n\}', '', shape_source, flags=re.S).replace('import Defaults\n', '')
@@ -883,12 +857,17 @@ shortcuts = folder / 'CodexShortcuts.swift'
 shortcuts.write_text((root / 'boringNotch/Shortcuts/CodexShortcuts.swift').read_text().replace('UserDefaults = .standard', 'UserDefaults = testDefaults'))
 if '--profile' in sys.argv:
     probe = r'''
-@MainActor enum FrameProbe {
+@MainActor final class FrameProbe: NSObject {
+    static weak var owner: CodexActivity?
     static var phase = "setup"
     static var rows: [[String: Any]] = []
     static var marks: [[String: Any]] = []
     static func record(_ kind: String, _ value: Double) {
         rows.append(["time": ProcessInfo.processInfo.systemUptime, "phase": phase, "kind": kind, "value": value])
+    }
+    @objc static func sample(_ link: CADisplayLink) {
+        guard let genie = owner?.genie else { return }
+        if genie.isAnimating { record("genie", Double(genie.progress(at: CACurrentMediaTime()))) }
     }
     static func mark(_ name: String) {
         phase = name
@@ -900,32 +879,34 @@ if '--profile' in sys.argv:
         if CommandLine.arguments.contains("--profile") {
             let awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Bounded component frame measurement")
             activity.preview = nil; activity.tasks = []
-            let drop = NSPanel(contentRect: CGRect(x: screen.midX - 210, y: screen.maxY - 170, width: 420, height: 160),
+            let fish = NSPanel(contentRect: CGRect(x: screen.midX - 210, y: screen.maxY - 170, width: 420, height: 160),
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-            drop.isOpaque = false; drop.backgroundColor = .clear; drop.hasShadow = false
-            drop.level = .mainMenu + 3; drop.isReleasedWhenClosed = false
-            drop.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-            drop.contentView = NSHostingView(rootView: DropFixture(activity: activity))
-            drop.orderFront(nil)
+            fish.isOpaque = false; fish.backgroundColor = .clear; fish.hasShadow = false
+            fish.level = .mainMenu + 3; fish.isReleasedWhenClosed = false
+            fish.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            fish.contentView = NSHostingView(rootView: FishFixture(activity: activity))
+            fish.orderFront(nil)
+            FrameProbe.owner = activity
+            let link = fish.displayLink(target: FrameProbe.self, selector: #selector(FrameProbe.sample(_:)))
+            link.add(to: .main, forMode: .common)
             func at(_ time: Double, _ name: String, _ action: @escaping () -> Void) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + time) { FrameProbe.mark(name); action() }
             }
-            let usesGenie = activity.reminderStyle == .pullCord && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-            let openWait = usesGenie ? CodexGenieTransition.duration + 0.15 : 0.9
-            let closeWait = usesGenie ? CodexGenieTransition.duration + 0.15 : 0.6
+            let openWait = CodexGenieTransition.duration + 0.15
+            let closeWait = openWait
             let cyclePeriod = max(4, 1.3 + openWait + closeWait + 1.2)
             at(2, "hidden-idle") {}
-            at(12, "drop-appear") { activity.preview = "waiting" }
-            at(14, "drop-idle") {}
-            at(22, "card-open") { activity.showRequests(anchor: reminderAnchor(drop)) }
+            at(12, "fish-appear") { activity.preview = "waiting" }
+            at(14, "fish-idle") {}
+            at(22, "card-open") { activity.showRequests(anchor: reminderAnchor(fish)) }
             at(22 + max(1, openWait), "card-idle") {}
             at(31, "card-close") { activity.closeRequests() }
-            at(31 + max(1, closeWait), "drop-retract") { activity.preview = nil }
+            at(31 + max(1, closeWait), "fish-retract") { activity.preview = nil }
             at(31 + max(3, closeWait + 2), "hidden-again") {}
             for cycle in 0..<6 {
                 let t = 42 + Double(cycle) * cyclePeriod
                 at(t, "appear-\(cycle)") { activity.preview = "waiting" }
-                at(t + 1.3, "open-\(cycle)") { activity.showRequests(anchor: reminderAnchor(drop)) }
+                at(t + 1.3, "open-\(cycle)") { activity.showRequests(anchor: reminderAnchor(fish)) }
                 at(t + 1.3 + openWait, "close-\(cycle)") { activity.closeRequests() }
                 at(t + 1.3 + openWait + closeWait, "retract-\(cycle)") { activity.preview = nil }
             }
@@ -934,36 +915,41 @@ if '--profile' in sys.argv:
                     "screenHz": NSScreen.main?.maximumFramesPerSecond ?? 0]
                 let data = try! JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys])
                 try! data.write(to: URL(fileURLWithPath: CommandLine.arguments.last!))
+                link.invalidate()
                 ProcessInfo.processInfo.endActivity(awake)
                 testDefaults.removePersistentDomain(forName: suite)
                 exit(0)
             }
             NSApp.activate(ignoringOtherApps: true)
-            withExtendedLifetime(drop) { NSApp.run() }
+            withExtendedLifetime(fish) { NSApp.run() }
             return
         }
 '''
     fixture = fixture.replace('        if CommandLine.arguments.contains("--preview") {', profile + '        if CommandLine.arguments.contains("--preview") {')
     effects = (root / 'boringNotch/components/Notch/CodexNotchEffect.swift').read_text()
-    effects = effects.replace('        let cy = -10 + max(0, progress) * 61 + hoverOffset', '        let _ = FrameProbe.record("drop", Double(progress))\n        let cy = -10 + max(0, progress) * 61 + hoverOffset')
-    effects = effects.replace('    func body(content: Content) -> some View {\n        let t = 1 - min(1, max(0, progress))', '    func body(content: Content) -> some View {\n        let _ = FrameProbe.record("reveal", Double(progress))\n        let t = 1 - min(1, max(0, progress))')
-    effects = effects.replace('    func body(content: Content) -> some View {\n        content.mask {', '    func body(content: Content) -> some View {\n        let _ = FrameProbe.record("collapse", Double(progress))\n        content.mask {')
     (folder / 'ProfileEffects.swift').write_text(effects + probe)
 else:
-    effects = (root / 'boringNotch/components/Notch/CodexNotchEffect.swift').read_text()
-    reveal_body = '    func body(content: Content) -> some View {\n        let t = 1 - min(1, max(0, progress))'
-    assert effects.count(reveal_body) == 1, 'Production reveal probe insertion point changed'
-    effects = effects.replace(reveal_body, '    func body(content: Content) -> some View {\n        let _ = CardRevealProbe.record(progress)\n        let t = 1 - min(1, max(0, progress))')
-    (folder / 'InteractionEffects.swift').write_text(effects)
+    (folder / 'InteractionEffects.swift').write_text((root / 'boringNotch/components/Notch/CodexNotchEffect.swift').read_text())
 source.write_text(activity + fixture)
 app = folder / 'Notch Component Preview.app'
 (app / 'Contents/MacOS').mkdir(parents=True, exist_ok=True)
 (app / 'Contents/Info.plist').write_bytes(plistlib.dumps(dict(CFBundleIdentifier='local.interestingnotch.component-preview',
     CFBundleExecutable='Notch Component Preview', CFBundleName='Notch Component Preview', CFBundlePackageType='APPL', LSUIElement=True)))
+localized = bool(os.environ.get('NOTCH_FIXTURE_SNAPSHOTS'))
+if localized:
+    catalog = json.loads((root / 'boringNotch/Localizable.xcstrings').read_text())['strings']
+    for language in ('en', 'zh-Hans'):
+        strings = {key: entry['localizations'][language]['stringUnit']['value'] for key, entry in catalog.items()
+                   if 'stringUnit' in entry.get('localizations', {}).get(language, {})}
+        bundle = app / 'Contents/Resources' / (language + '.lproj')
+        bundle.mkdir(parents=True, exist_ok=True)
+        (bundle / 'Localizable.strings').write_bytes(plistlib.dumps(strings))
 binary = app / 'Contents/MacOS/Notch Component Preview'
 env = dict(os.environ, DEVELOPER_DIR='/Applications/Xcode.app/Contents/Developer')
 env.pop('SDKROOT', None)
 subprocess.run(['xcrun', 'swiftc', '-O', '-assert-config', 'Debug', '-swift-version', '5', '-D', 'EDGE_CHECKS',
+    str(root / 'boringNotch/sizing/NotchPresentation.swift'),
+    str(root / 'boringNotch/components/Notch/CodexRequests.swift'),
     str(shortcuts), str(shape), str(root / 'boringNotch/components/Notch/MusicEdgeEffect.swift'),
     str(root / 'boringNotch/components/Notch/CodexPullCord.swift'),
     str(genie),
@@ -972,12 +958,9 @@ if '--profile' in sys.argv:
     print(str(app))
 elif '--preview' in sys.argv or '--handoff-preview' in sys.argv:
     preview_args = ['--preview']
-    if '--cord' in sys.argv or '--handoff-preview' in sys.argv or cord_style is not None:
-        preview_args.append('--cord')
-    if cord_style is not None:
-        preview_args.extend(['--cord-style', cord_style])
     if '--handoff-preview' in sys.argv:
         preview_args.append('--handoff-preview')
     subprocess.run(['open', '-n', str(app), '--args'] + preview_args, check=True)
 else:
-    subprocess.run([str(binary)], check=True)
+    language = ['-AppleLanguages', '(zh-Hans)', '-AppleLocale', 'zh_CN'] if localized else []
+    subprocess.run([str(binary), *language], check=True)

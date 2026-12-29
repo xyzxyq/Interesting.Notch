@@ -10,7 +10,7 @@ import AppKit
 import Combine
 
 protocol MediaControllerProtocol: ObservableObject {
-    var playbackStatePublisher: AnyPublisher<PlaybackState, Never> { get }
+    @MainActor var playbackStatePublisher: AnyPublisher<PlaybackState, Never> { get }
     var supportsVolumeControl: Bool { get }
     var supportsFavorite: Bool { get }
     

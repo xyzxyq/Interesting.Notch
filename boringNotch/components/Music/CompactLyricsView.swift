@@ -21,6 +21,15 @@ enum LyricColorStyle: String {
 enum CompactLyricsLayout {
     static let font = NSFont.systemFont(ofSize: 13, weight: .medium)
     static let slotWidth: CGFloat = 54
+    static let coverSize: CGFloat = 22
+    static let coverInset: CGFloat = 2
+
+    static func sharedCoverSize(elapsed: Double, duration: Double, sideWidth: CGFloat, reduced: Bool) -> CGFloat {
+        // The Canvas owns the cover only while its entry mask or ending particles are visible.
+        let revealed = reduced ? elapsed >= 2 : elapsed * sideWidth >= coverInset + coverSize
+        return revealed && CompactLyrics.dissolve(at: elapsed, duration: duration) == 0 ? coverSize : 0
+    }
+
     static func celestialTransition(elapsed: Double, duration: Double) -> Double {
         guard duration > 0 else { return 0 }
         let end = max(0, duration - 1.2)
@@ -70,7 +79,7 @@ enum CompactLyricsLayout {
     }
 }
 
-struct CompactLyricsView: View {
+struct CompactLyricsView<Artwork: View>: View {
     let segments: [LyricSegment]
     let revision: UInt64
     let position: Double
@@ -84,7 +93,7 @@ struct CompactLyricsView: View {
     let gap: CGFloat
     let height: CGFloat
     var lyricOffset: Double = 0
-    var hidesArtwork = false
+    let artwork: Artwork
     var lyricColorStyle: LyricColorStyle = .automatic
     var lyricColor: Color = .white
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -114,16 +123,23 @@ struct CompactLyricsView: View {
             let text: String = { if case .lyrics(let cue) = phase { return cue.text }; return "" }()
             let neighbors = CompactLyrics.neighbors(at: lyricTime, cues: segments)
             let outgoing = neighbors.outgoing
+            let size = CompactLyricsLayout.sharedCoverSize(elapsed: elapsed, duration: duration,
+                                                          sideWidth: sideWidth, reduced: reduceMotion)
             PortalLyricsFrame(phase: phase, elapsed: elapsed, duration: duration,
                               sideWidth: sideWidth, gap: gap, tint: tint, reduced: reduceMotion,
                               glyph: glyph?.text == text ? glyph : nil, cover: cover, albumArt: albumArt, lyricTime: lyricTime,
-                              hidesArtwork: hidesArtwork, outgoing: outgoing, outgoingGlyph: outgoingGlyph?.text == outgoing?.text ? outgoingGlyph : nil,
+                              hidesArtwork: size > 0, outgoing: outgoing, outgoingGlyph: outgoingGlyph?.text == outgoing?.text ? outgoingGlyph : nil,
                               entrance: min(1, max(0, elapsed / (reduceMotion ? 2 : CompactLyricsLayout.entranceDuration(sideWidth: sideWidth, gap: gap)))),
                               daylight: period == .day ? 1 : 0, dawn: period == .dawn ? 1 : 0, dusk: period == .dusk ? 1 : 0,
                               weather: shownWeather, previousWeather: previousWeather, weatherBlend: weatherBlend,
                               weatherPresence: min(1, max(0, ((neighbors.nextStart ?? (lyricTime + 1)) - lyricTime) / 0.3)),
                               lyricColorStyle: lyricColorStyle, lyricColor: lyricColor)
                 .animation(.easeInOut(duration: 1), value: period)
+                .overlay(alignment: .leading) {
+                    artwork.frame(width: size, height: size)
+                        .frame(width: CompactLyricsLayout.coverSize)
+                        .padding(.leading, CompactLyricsLayout.coverInset)
+                }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(text)
                 .task(id: text) {
@@ -410,7 +426,8 @@ struct PortalLyricsFrame: View, Animatable {
     }
 
     private func artwork(in lane: CGRect, dissolve: Double, context: GraphicsContext) {
-        let rect = CGRect(x: lane.minX + 2, y: lane.midY - 11, width: 22, height: 22)
+        let size = CompactLyricsLayout.coverSize
+        let rect = CGRect(x: lane.minX + CompactLyricsLayout.coverInset, y: lane.midY - size / 2, width: size, height: size)
         var layer = context
         layer.opacity = pow(1 - dissolve, 2)
         layer.clip(to: Path(roundedRect: rect, cornerRadius: 4))
