@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="134" height="42" viewBox="0 0 134 42" role="img" aria-label="下载 Mac 版">
-  <rect width="134" height="42" rx="21" fill="#066bd7"/>
-  <path d="M26 12v12m-5-5 5 5 5-5m-13 6v2q0 2 2 2h12q2 0 2-2v-2" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="44" y="26" font-family="system-ui,sans-serif" font-size="15" font-weight="600" fill="white">下载 Mac 版</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="42" viewBox="0 0 120 42" role="img" aria-label="下载 Mac 版">
+  <rect width="120" height="42" rx="21" fill="#066bd7"/>
+  <path d="M22 12v12m-5-5 5 5 5-5m-13 6v2q0 2 2 2h12q2 0 2-2v-2" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="38" y="26" font-family="system-ui,sans-serif" font-size="14" font-weight="600" fill="white">下载 Mac 版</text>
 </svg>

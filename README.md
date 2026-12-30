@@ -1,15 +1,15 @@
-<h1 align="center">
+<p align="center">
   <picture>
     <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/showcase/notch-still.webp">
     <img src="docs/assets/showcase/notch.webp" width="100%" alt="Interesting Notch · 让刘海，动起来。音乐水波变成火箭，任务完成时撒出彩带。">
   </picture>
-</h1>
+</p>
 
 <p align="center"><strong>看歌词、记专注，顺手回复 Codex。</strong></p>
 
 <p align="center">
-  <a href="https://github.com/xyzxyq/Interesting.Notch/releases/latest"><img src="docs/assets/showcase/download.svg" width="134" alt="下载 Mac 版"></a>&nbsp;
-  <a href="https://github.com/xyzxyq/Interesting.Notch/releases/download/v3.2.0/InterestingNotch-3.2-Desktop-1080p60.mp4" title="下载完整宣传片 · 1080p60 · 48 MiB"><img src="docs/assets/showcase/film.svg" width="144" alt="下载宣传片 · 1 分 35 秒"></a>
+  <a href="https://github.com/xyzxyq/Interesting.Notch/releases/latest"><img src="docs/assets/showcase/download.svg" width="120" alt="下载 Mac 版"></a>&nbsp;
+  <a href="https://github.com/xyzxyq/Interesting.Notch/releases/download/v3.2.0/InterestingNotch-3.2-Desktop-1080p60.mp4" title="下载完整宣传片 · 1080p60 · 48 MiB"><img src="docs/assets/showcase/film.svg" width="124" alt="下载宣传片 · 1 分 35 秒"></a>
 </p>
 
 <p align="center">
